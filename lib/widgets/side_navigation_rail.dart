@@ -455,7 +455,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// track tick for tick.
   /// Reduced-tier devices resolve this to zero; keep every consumer on this
   /// getter so the shell and rail continue to move in lockstep.
-  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 250));
+  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 350));
   static const Curve expandCurve = Curves.easeInOutCubicEmphasized;
 
   static double collapsedWidthForContext(BuildContext _) => PlatformDetector.isTV() ? tvCollapsedWidth : collapsedWidth;
