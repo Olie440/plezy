@@ -717,11 +717,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     }
   }
 
-  /// TV clock: slightly larger than titleMedium, sitting a little above the
-  /// rail's pinned profile avatar line ([SideNavigationRailState.tvChromeCenterY])
-  /// with the same gap above it as to its right, so the corner reads evenly.
-  static const double _tvClockFontSize = 19;
-  static const double _tvClockLift = 6;
+  /// TV clock: sits where the player's header clock does on TV — centred
+  /// 28 px down (the middle of its 56 px back-button row) and 24 px in from
+  /// the right edge (top bar padding 16 + clock padding 8) — so the corner
+  /// clock doesn't jump when playback starts or stops.
+  static const double _tvClockFontSize = 16;
+  static const double _tvClockCenterY = 28;
+  static const double _tvClockRightInset = 24;
 
   TextStyle? _tvClockStyle(Color foregroundColor) => Theme.of(
     context,
@@ -729,25 +731,17 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   double _tvClockTextHeight(TextStyle? style) => (style?.fontSize ?? 16) * (style?.height ?? 1.5);
 
-  /// Top edge of the TV clock's text box.
-  double _tvClockTop() =>
-      SideNavigationRailState.tvChromeCenterY(context) -
-      _tvClockLift -
-      _tvClockTextHeight(_tvClockStyle(Colors.white)) / 2;
-
   /// The spotlight logo/title/description starts on the avatar's centre line.
   double _tvSpotlightTop() => SideNavigationRailState.tvChromeCenterY(context);
 
   Widget _buildTvClock(Color foregroundColor) {
-    final safePadding = MediaQuery.paddingOf(context);
     final style = _tvClockStyle(foregroundColor);
     final textHeight = _tvClockTextHeight(style);
-    final textTop = _tvClockTop();
     // ToolbarScrim already insets its child by safe top + 8 and right + 16.
     return Padding(
       padding: EdgeInsets.only(
-        top: (textTop - safePadding.top - 8).clamp(0.0, double.infinity),
-        right: (textTop - safePadding.top - 16).clamp(0.0, double.infinity),
+        top: (_tvClockCenterY - textHeight / 2 - 8).clamp(0.0, double.infinity),
+        right: _tvClockRightInset - 16,
       ),
       child: SizedBox(
         height: textHeight,

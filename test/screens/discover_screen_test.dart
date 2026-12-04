@@ -224,19 +224,20 @@ void main() {
     // Companion Remote moved into the side rail's profile menu.
     expect(find.byType(FocusableActionBar), findsNothing);
     expect(find.byType(SystemClock), findsOneWidget);
-    // The clock sits a little above the rail avatar's centre line with equal
-    // gaps to the top and right edges; the spotlight info starts on that line.
+    // The clock matches the player's TV header clock: centred 28 px down
+    // and 24 px in from the right edge. The spotlight info starts on the
+    // rail avatar's centre line.
     final clockBox = tester.getRect(find.ancestor(of: find.byType(SystemClock), matching: find.byType(SizedBox)).first);
     final chromeCenterY = SideNavigationRailState.tvChromeCenterY(tester.element(find.byType(SystemClock)));
-    expect(clockBox.center.dy, closeTo(chromeCenterY - 6, 0.5));
     expect(
       tester.widget<Text>(find.descendant(of: find.byType(SystemClock), matching: find.byType(Text))).style?.fontSize,
-      19,
+      16,
     );
-    // Gaps measured inside the toolbar overlay, which spans the full bleed
-    // width in the app (this harness offsets the foreground on purpose).
+    // Measured inside the toolbar overlay, which spans the full bleed width
+    // in the app (this harness offsets the foreground on purpose).
     final toolbar = tester.getRect(find.byType(ToolbarScrim));
-    expect(toolbar.right - clockBox.right, closeTo(clockBox.top - toolbar.top, 0.5));
+    expect(clockBox.center.dy - toolbar.top, closeTo(28, 0.5));
+    expect(toolbar.right - clockBox.right, closeTo(24, 0.5));
     expect(
       tester.widget<TvSpotlightBackground>(find.byType(TvSpotlightBackground)).contentTop,
       closeTo(chromeCenterY, 0.5),
