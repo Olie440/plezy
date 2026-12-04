@@ -266,6 +266,27 @@ void main() {
     );
   });
 
+  Rect railItemsRect(WidgetTester tester) =>
+      tester.getRect(find.descendant(of: find.byType(AnimatedAlign), matching: find.byType(Column)).first);
+  Rect railScrollRect(WidgetTester tester) => tester.getRect(
+    find.descendant(of: find.byType(SideNavigationRail), matching: find.byType(SingleChildScrollView)),
+  );
+
+  testWidgets('closed rail centers its destinations vertically', (tester) async {
+    await _pumpBasicRail(tester, height: 800);
+
+    final items = railItemsRect(tester);
+    final viewport = railScrollRect(tester);
+    expect(items.height, lessThan(viewport.height));
+    expect(items.center.dy, closeTo(viewport.center.dy, 0.5));
+  });
+
+  testWidgets('open rail keeps its destinations top-aligned', (tester) async {
+    await _pumpBasicRail(tester, alwaysExpanded: true, height: 800);
+
+    expect(railItemsRect(tester).top, closeTo(railScrollRect(tester).top, 0.5));
+  });
+
   testWidgets('expanded rail destination uses a full-width stadium indicator', (tester) async {
     await _pumpBasicRail(tester, alwaysExpanded: true);
 
