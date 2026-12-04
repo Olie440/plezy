@@ -124,7 +124,7 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
 /// `_buildContent` and the rail's own width animation: pinning works because
 /// the tweens retarget on the same frame and track each other exactly, so the
 /// animated `-bleed` cancels the content translate tick for tick.
-class SideNavigationBleedBuilder extends StatelessWidget {
+class SideNavigationBleedBuilder extends StatefulWidget {
   final double targetBleed;
   final Widget? child;
   final Widget Function(BuildContext context, double bleed, Widget? child) builder;
@@ -132,13 +132,30 @@ class SideNavigationBleedBuilder extends StatelessWidget {
   const SideNavigationBleedBuilder({super.key, required this.targetBleed, this.child, required this.builder});
 
   @override
+  State<SideNavigationBleedBuilder> createState() => _SideNavigationBleedBuilderState();
+}
+
+class _SideNavigationBleedBuilderState extends State<SideNavigationBleedBuilder> {
+  /// The bleed shrinks as the rail closes; that move takes the rail's closing
+  /// curve, so this keeps cancelling the content translate tick for tick.
+  bool _collapsing = false;
+
+  @override
+  void didUpdateWidget(covariant SideNavigationBleedBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.targetBleed != oldWidget.targetBleed) {
+      _collapsing = widget.targetBleed < oldWidget.targetBleed;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
-      tween: Tween(end: targetBleed),
-      duration: SideNavigationRailState.expandDuration,
-      curve: SideNavigationRailState.expandCurve,
-      builder: builder,
-      child: child,
+      tween: Tween(end: widget.targetBleed),
+      duration: SideNavigationRailState.durationFor(collapsing: _collapsing),
+      curve: SideNavigationRailState.curveFor(collapsing: _collapsing),
+      builder: widget.builder,
+      child: widget.child,
     );
   }
 }

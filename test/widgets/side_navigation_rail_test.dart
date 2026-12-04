@@ -1026,6 +1026,64 @@ void main() {
       expect(homeToSettings(tester), closeTo(7 * (48 + 4), 0.5));
     });
 
+    Future<TestGesture> hoverOpen(WidgetTester tester) async {
+      final rail = find.descendant(of: find.byType(SideNavigationRail), matching: find.byType(AnimatedContainer)).first;
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: const Offset(799, 599));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(rail));
+      return gesture;
+    }
+
+    double opacityOf(WidgetTester tester, String label) =>
+        tester.widget<Opacity>(find.ancestor(of: railItem(label), matching: find.byType(Opacity)).first).opacity;
+
+    // The extra libraries slide out from behind library 4 and back under it,
+    // moving with Settings, so Settings never sweeps over a visible library.
+    for (final opening in [true, false]) {
+      testWidgets('${opening ? 'opening' : 'closing'}: Settings travels with the extra libraries', (tester) async {
+        await pumpTvRail(tester);
+        final closedGap = homeToSettings(tester);
+        final gesture = await hoverOpen(tester);
+        if (!opening) {
+          await tester.pumpAndSettle();
+          await gesture.moveTo(const Offset(799, 599));
+          // Past the hover-exit collapse delay.
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+
+        var sawPartialFade = false;
+        for (var frame = 0; frame < 25; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final opacity = opacityOf(tester, 'Library 6');
+          if (opacity > 0 && opacity < 1) sawPartialFade = true;
+          expect(
+            tester.getRect(railItem('Settings')).top - tester.getRect(railItem('Library 6')).bottom,
+            closeTo(4, 0.5),
+            reason: 'frame $frame',
+          );
+        }
+        expect(sawPartialFade, isTrue);
+        await tester.pumpAndSettle();
+        if (!opening) expect(homeToSettings(tester), closeTo(closedGap, 0.5));
+      });
+    }
+
+    test('extra libraries leave early and arrive late', () {
+      // Closing: progress runs 1 → 0; gone by 40% of the way (progress 0.6).
+      expect(SideNavigationRailState.tvOverflowOpacity(1, closing: true), 1.0);
+      expect(SideNavigationRailState.tvOverflowOpacity(0.6, closing: true), 0.0);
+      // Opening: progress runs 0 → 1; invisible until 20%, fully in by 70%.
+      expect(SideNavigationRailState.tvOverflowOpacity(0.2, closing: false), 0.0);
+      expect(SideNavigationRailState.tvOverflowOpacity(0.7, closing: false), closeTo(1.0, 1e-9));
+    });
+
+    test('closing uses the even ease, opening the emphasized curve', () {
+      expect(SideNavigationRailState.curveFor(collapsing: true), SideNavigationRailState.collapseCurve);
+      expect(SideNavigationRailState.curveFor(collapsing: false), SideNavigationRailState.expandCurve);
+    });
+
     testWidgets('D-pad walks Home, every library, then Settings', (tester) async {
       final key = GlobalKey<SideNavigationRailState>();
       await pumpTvRail(tester, focused: true, key: key);

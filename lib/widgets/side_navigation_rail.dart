@@ -375,8 +375,8 @@ class NavigationRailItem extends StatelessWidget {
               )
             : TweenAnimationBuilder<double>(
                 tween: Tween(end: isCollapsed ? 0.0 : 1.0),
-                duration: SideNavigationRailState.expandDuration,
-                curve: SideNavigationRailState.expandCurve,
+                duration: SideNavigationRailState.durationFor(collapsing: isCollapsed),
+                curve: SideNavigationRailState.curveFor(collapsing: isCollapsed),
                 builder: (context, expansion, _) =>
                     _buildMorphingLayouts(context, t, focused: focused, expansion: expansion),
               );
@@ -473,8 +473,20 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// track tick for tick.
   /// Reduced-tier devices resolve this to zero; keep every consumer on this
   /// getter so the shell and rail continue to move in lockstep.
-  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 350));
+  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 275));
   static const Curve expandCurve = Curves.easeInOutCubicEmphasized;
+
+  /// Closing uses an even ease instead: [expandCurve] front-loads its
+  /// movement, which makes the rail snap shut. Every consumer that tracks the
+  /// morph picks its curve via [curveFor] so they all stay in step.
+  static const Curve collapseCurve = Curves.easeInOutCubic;
+
+  static Curve curveFor({required bool collapsing}) => collapsing ? collapseCurve : expandCurve;
+
+  /// Closing currently matches opening; kept separate so either can be tuned.
+  static Duration get collapseDuration => expandDuration;
+
+  static Duration durationFor({required bool collapsing}) => collapsing ? collapseDuration : expandDuration;
 
   /// Vertical centre of the first (pinned profile) rail item on TV. The TV
   /// home toolbar's clock and the spotlight info line up on it.
@@ -536,6 +548,14 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   /// Libraries shown on the closed TV rail; opening it reveals the rest.
   static const int tvCollapsedLibraryCount = 4;
+
+  /// Opacity of the TV rail's extra libraries (past [tvCollapsedLibraryCount])
+  /// at [progress] of the open/close tween (0 closed, 1 open, linear time).
+  /// They leave early and arrive late, so a half-faded row is never seen
+  /// sitting in place: closing fades them out over the first 40%, opening
+  /// fades them in from 20% to 70%.
+  static double tvOverflowOpacity(double progress, {required bool closing}) =>
+      closing ? ((progress - 0.6) / 0.4).clamp(0.0, 1.0) : ((progress - 0.2) / 0.5).clamp(0.0, 1.0);
 
   /// macOS has the system green button; mobile/TV have no OS fullscreen toggle.
   bool get _showFullscreenToggle => Platform.isWindows || Platform.isLinux;
@@ -1015,8 +1035,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
               behavior: HitTestBehavior.opaque,
               onTap: isCollapsed ? _expandForTouch : null,
               child: AnimatedContainer(
-                duration: expandDuration,
-                curve: expandCurve,
+                duration: durationFor(collapsing: isCollapsed),
+                curve: curveFor(collapsing: isCollapsed),
                 width: isCollapsed ? effectiveCollapsedWidth : expandedWidth,
                 clipBehavior: Clip.hardEdge,
                 decoration: const BoxDecoration(),
@@ -1033,11 +1053,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                         // Shares the width morph's duration/curve: a shorter
                         // fade strands a fully grown, fully transparent panel
                         // over the content part-way through the collapse.
-                        duration: expandDuration,
-                        curve: expandCurve,
+                        duration: durationFor(collapsing: isCollapsed),
+                        curve: curveFor(collapsing: isCollapsed),
                         child: AnimatedContainer(
-                          duration: expandDuration,
-                          curve: expandCurve,
+                          duration: durationFor(collapsing: isCollapsed),
+                          curve: curveFor(collapsing: isCollapsed),
                           decoration: BoxDecoration(
                             color: t.surface,
                             // Open rails read as an M3E panel: rounded
@@ -1070,15 +1090,15 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                             if (activeProfile != null)
                               AnimatedPadding(
                                 padding: .fromLTRB(horizontalPadding, 0, horizontalPadding, _itemGap),
-                                duration: expandDuration,
-                                curve: expandCurve,
+                                duration: durationFor(collapsing: isCollapsed),
+                                curve: curveFor(collapsing: isCollapsed),
                                 child: _buildProfileItem(activeProfile, activeProfiles!, isCollapsed: isCollapsed),
                               ),
                             Expanded(
                               child: AnimatedPadding(
                                 padding: .symmetric(horizontal: horizontalPadding),
-                                duration: expandDuration,
-                                curve: expandCurve,
+                                duration: durationFor(collapsing: isCollapsed),
+                                curve: curveFor(collapsing: isCollapsed),
                                 // Collapsed rails center their items vertically;
                                 // expanding glides them back to the top in step
                                 // with the width morph. The min-height box keeps
@@ -1090,8 +1110,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                       constraints: BoxConstraints(minHeight: constraints.maxHeight),
                                       child: AnimatedAlign(
                                         alignment: isCollapsed ? Alignment.center : Alignment.topCenter,
-                                        duration: expandDuration,
-                                        curve: expandCurve,
+                                        duration: durationFor(collapsing: isCollapsed),
+                                        curve: curveFor(collapsing: isCollapsed),
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1203,8 +1223,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                             if (_showFullscreenToggle)
                               AnimatedPadding(
                                 padding: .fromLTRB(horizontalPadding, 0, horizontalPadding, 12),
-                                duration: expandDuration,
-                                curve: expandCurve,
+                                duration: durationFor(collapsing: isCollapsed),
+                                curve: curveFor(collapsing: isCollapsed),
                                 child: _buildFullscreenItem(isCollapsed: isCollapsed),
                               ),
                           ],
@@ -1415,12 +1435,23 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       children: [
         ...items.take(tvCollapsedLibraryCount).map(buildItem),
         if (overflow.isNotEmpty)
+          // The extra libraries slide out from behind library 4 (and back
+          // under it on close), moving with Settings rather than letting
+          // Settings sweep over them.
           TweenAnimationBuilder<double>(
             tween: Tween(end: isCollapsed ? 0.0 : 1.0),
-            duration: expandDuration,
-            curve: expandCurve,
+            duration: durationFor(collapsing: isCollapsed),
             builder: (context, value, child) => ClipRect(
-              child: Align(alignment: .topCenter, heightFactor: value, child: child),
+              child: Align(
+                alignment: .bottomCenter,
+                // The rail's open/close curves, run forwards in time like
+                // every other part of the morph.
+                heightFactor: isCollapsed ? 1 - collapseCurve.transform(1 - value) : expandCurve.transform(value),
+                child: Opacity(
+                  opacity: tvOverflowOpacity(value, closing: isCollapsed),
+                  child: child,
+                ),
+              ),
             ),
             child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: overflow.map(buildItem).toList()),
           ),

@@ -2124,8 +2124,12 @@ class _MainScreenState extends State<MainScreen>
                             left: contentLayout.left,
                             width: contentLayout.width,
                             child: TweenAnimationBuilder<double>(
-                              duration: SideNavigationRailState.expandDuration,
-                              curve: SideNavigationRailState.expandCurve,
+                              duration: SideNavigationRailState.durationFor(
+                                collapsing: targetContentOffset < SideNavigationRailState.expandedWidth,
+                              ),
+                              curve: SideNavigationRailState.curveFor(
+                                collapsing: targetContentOffset < SideNavigationRailState.expandedWidth,
+                              ),
                               tween: Tween<double>(end: targetContentOffset),
                               child: FocusScope(
                                 node: _contentFocusScope,
@@ -2151,8 +2155,8 @@ class _MainScreenState extends State<MainScreen>
                             child: IgnorePointer(
                               child: AnimatedOpacity(
                                 opacity: _isSidebarFloatingPanel ? 1.0 : 0.0,
-                                duration: SideNavigationRailState.expandDuration,
-                                curve: SideNavigationRailState.expandCurve,
+                                duration: SideNavigationRailState.durationFor(collapsing: !_isSidebarFloatingPanel),
+                                curve: SideNavigationRailState.curveFor(collapsing: !_isSidebarFloatingPanel),
                                 child: const ColoredBox(color: Color(0x66000000)),
                               ),
                             ),
