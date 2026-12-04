@@ -33,8 +33,13 @@ class CyclingMediaBackdrop extends StatefulWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.rotationInterval = const Duration(seconds: 10),
-    this.fadeDuration = const Duration(milliseconds: 280),
+    this.fadeDuration = defaultFadeDuration,
+    this.onArtworkShown,
   });
+
+  /// Artwork fade timing, shared with overlays that change in step with it.
+  static const Duration defaultFadeDuration = Duration(milliseconds: 280);
+  static const Curve fadeCurve = Curves.easeOutCubic;
 
   final Object? mediaKey;
   final List<String> imagePaths;
@@ -58,6 +63,12 @@ class CyclingMediaBackdrop extends StatefulWidget {
   final Color fallbackColor;
   final Duration rotationInterval;
   final Duration fadeDuration;
+
+  /// Called with [mediaKey] once that item's artwork (or the fallback colour,
+  /// when it has none) starts showing — the moment its fade begins, or right
+  /// away when it reuses the image already on screen. Lets overlays (the TV
+  /// spotlight's info block) change in step with the picture.
+  final ValueChanged<Object?>? onArtworkShown;
 
   @override
   State<CyclingMediaBackdrop> createState() => _CyclingMediaBackdropState();
@@ -276,6 +287,9 @@ class _CyclingMediaBackdropState extends State<CyclingMediaBackdrop> with Widget
       alignment: widget.alignment,
       fallbackColor: widget.fallbackColor,
       onImageError: _handleImageError,
+      onShown: (artworkKey) {
+        if (artworkKey case (final Object? mediaKey, _)) widget.onArtworkShown?.call(mediaKey);
+      },
     );
   }
 
@@ -312,6 +326,7 @@ class _BackdropArtworkCrossfade extends StatefulWidget {
     required this.alignment,
     required this.fallbackColor,
     required this.onImageError,
+    this.onShown,
   });
 
   final Object? artworkKey;
@@ -324,6 +339,10 @@ class _BackdropArtworkCrossfade extends StatefulWidget {
   final Color fallbackColor;
   final ValueChanged<Object?> onImageError;
 
+  /// Called (after the frame) with the [artworkKey] whose artwork has started
+  /// showing.
+  final ValueChanged<Object?>? onShown;
+
   @override
   State<_BackdropArtworkCrossfade> createState() => _BackdropArtworkCrossfadeState();
 }
@@ -331,12 +350,20 @@ class _BackdropArtworkCrossfade extends StatefulWidget {
 class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> with SingleTickerProviderStateMixin {
   late final AnimationController _fade;
 
+  /// The incoming layer's opacity: eased, so the fade settles instead of
+  /// stopping dead, in step with the info block's eased cross-fade.
+  late final Animation<double> _fadeOpacity = CurvedAnimation(parent: _fade, curve: CyclingMediaBackdrop.fadeCurve);
+
   /// The key this state last acted on. Not interchangeable with
   /// `oldWidget.artworkKey`: the element can be updated more than once between
   /// the frames this state reacts to, so `oldWidget` can still carry a key this
   /// state has already transitioned away from, which would restart a finished
   /// fade and leave both layers painted.
-  late Object? _currentKey = widget.artworkKey;
+  ///
+  /// Set in [initState], not a lazy `late` initializer: read for the first
+  /// time inside [didUpdateWidget], that would capture the new key and treat
+  /// the first change as no change (an unfaded swap).
+  late Object? _currentKey;
   late ImageProvider? _base = widget.pending ? null : widget.image;
   late Object? _baseErrorKey = widget.imageErrorKey;
   ImageProvider? _incoming;
@@ -347,6 +374,7 @@ class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> wi
   @override
   void initState() {
     super.initState();
+    _currentKey = widget.artworkKey;
     _fade = AnimationController(vsync: this, duration: widget.duration);
   }
 
@@ -382,6 +410,8 @@ class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> wi
     if (widget.image != null && widget.image == _base) {
       _baseErrorKey = widget.imageErrorKey;
       _dropIncoming();
+      // Same picture as before: the new item is "shown" already.
+      _reportShown(_currentKey);
       return;
     }
 
@@ -391,6 +421,12 @@ class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> wi
   void _transitionToIncoming() {
     setState(() {
       _fade.stop();
+      // Interrupted mid-fade: keep a mostly-shown image as the new base
+      // instead of snapping back to the old one, which read as a pop.
+      if (_incoming != null && _fadeOpacity.value >= 0.5) {
+        _base = _incoming;
+        _baseErrorKey = _incomingErrorKey;
+      }
       _fade.value = 0;
       _fadeStarted = false;
       _incoming = widget.image;
@@ -409,7 +445,18 @@ class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> wi
   void _startFade() {
     if (_fadeStarted) return;
     _fadeStarted = true;
+    _reportShown(_currentKey);
     _fade.forward().whenComplete(_promoteIncoming);
+  }
+
+  /// Deferred: [_startFade] can run during build (from the image's
+  /// frameBuilder), where listeners must not set state.
+  void _reportShown(Object? artworkKey) {
+    final onShown = widget.onShown;
+    if (onShown == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && artworkKey == _currentKey) onShown(artworkKey);
+    });
   }
 
   void _promoteIncoming() {
@@ -467,12 +514,12 @@ class _BackdropArtworkCrossfadeState extends State<_BackdropArtworkCrossfade> wi
       fit: StackFit.expand,
       children: [
         if (_base != null) _image(_base!, _baseErrorKey) else ColoredBox(color: widget.fallbackColor),
-        if (_incoming != null) _image(_incoming!, _incomingErrorKey, opacity: _fade),
+        if (_incoming != null) _image(_incoming!, _incomingErrorKey, opacity: _fadeOpacity),
         if (_incomingIsColor)
           AnimatedBuilder(
-            animation: _fade,
+            animation: _fadeOpacity,
             builder: (context, _) =>
-                ColoredBox(color: widget.fallbackColor.withValues(alpha: widget.fallbackColor.a * _fade.value)),
+                ColoredBox(color: widget.fallbackColor.withValues(alpha: widget.fallbackColor.a * _fadeOpacity.value)),
           ),
       ],
     );

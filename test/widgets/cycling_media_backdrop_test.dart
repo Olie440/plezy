@@ -51,6 +51,7 @@ void main() {
     bool disableAnimations = false,
     bool tickerEnabled = true,
     Object? mediaKey = 'movie-1',
+    ValueChanged<Object?>? onArtworkShown,
   }) {
     return MaterialApp(
       home: MediaQuery(
@@ -72,6 +73,7 @@ void main() {
               fallbackColor: Colors.black,
               rotationInterval: _rotationInterval,
               fadeDuration: _fadeDuration,
+              onArtworkShown: onArtworkShown,
             ),
           ),
         ),
@@ -141,7 +143,8 @@ void main() {
     expect(image.opacity?.value ?? 1, 1);
   }
 
-  Future<void> finishImageTransition(WidgetTester tester, {Duration fadeDuration = _fadeDuration}) async {
+  /// Loads the incoming image and pumps the frame that starts its fade.
+  Future<void> startImageTransition(WidgetTester tester) async {
     final incoming = find.byType(Image).last;
     final image = tester.widget<Image>(incoming);
     var source = image.image;
@@ -171,6 +174,12 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     }
     await tester.pump();
+  }
+
+  Future<void> finishImageTransition(WidgetTester tester, {Duration fadeDuration = _fadeDuration}) async {
+    await startImageTransition(tester);
+    // Twice: a fade started mid-frame only begins ticking on the next one.
+    await tester.pump(fadeDuration);
     await tester.pump(fadeDuration);
     await tester.pump();
   }
@@ -366,6 +375,50 @@ void main() {
     await tester.pumpWidget(buildBackdrop([third.path, first.path], mediaKey: 'movie-2'));
     await finishImageTransition(tester);
     expectVisibleBackdrop(tester, third.path);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reports new media as shown once its artwork starts fading in', (tester) async {
+    final shown = <Object?>[];
+    await tester.pumpWidget(buildBackdrop([first.path], onArtworkShown: shown.add));
+    await finishImageTransition(tester);
+    shown.clear();
+
+    await tester.pumpWidget(buildBackdrop([second.path], mediaKey: 'movie-2', onArtworkShown: shown.add));
+    await tester.pump();
+    expect(shown, isEmpty, reason: 'not before the new artwork has loaded');
+
+    await startImageTransition(tester);
+    await tester.pump();
+    expect(shown, ['movie-2']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reports new media as shown at once when it reuses the image on screen', (tester) async {
+    final shown = <Object?>[];
+    await tester.pumpWidget(buildBackdrop([first.path], onArtworkShown: shown.add));
+    await finishImageTransition(tester);
+    shown.clear();
+
+    await tester.pumpWidget(buildBackdrop([first.path], mediaKey: 'movie-2', onArtworkShown: shown.add));
+    await tester.pump();
+    expect(shown, ['movie-2']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a change mid-fade keeps the mostly shown image instead of snapping back', (tester) async {
+    await tester.pumpWidget(buildBackdrop([first.path]));
+    await finishImageTransition(tester);
+
+    await tester.pumpWidget(buildBackdrop([second.path], mediaKey: 'movie-2'));
+    await startImageTransition(tester);
+    await tester.pump(_fadeDuration * 0.6);
+
+    await tester.pumpWidget(buildBackdrop([third.path], mediaKey: 'movie-3'));
+    expect(renderedFilePaths(tester).first, second.path);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

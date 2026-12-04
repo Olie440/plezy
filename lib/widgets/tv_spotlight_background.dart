@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 
@@ -76,88 +79,114 @@ class TvSpotlightBackground extends StatelessWidget {
       pref: SettingsService.tvCornerSpotlightBackdrop,
       builder: (context, cornerBackdrop, _) {
         final backdropSize = cornerBackdrop ? Size(size.width * 0.68, size.height * 0.72) : size;
-        final backdrop = CyclingMediaBackdrop(
-          mediaKey: media?.globalKey,
-          imagePaths: media?.heroRotationPaths(containerAspectRatio: containerAspect) ?? const [],
-          fallbackImagePaths: fallbackPaths,
-          client: client,
-          localArtworkPathResolver: localArtworkPathResolver == null ? null : (path) => localArtworkPathResolver!(path),
-          allowNetwork: allowNetwork,
-          // Always request at full-screen size: the corner box only crops the
-          // layout. A mode-dependent size would change the transcode URL and
-          // cold-start every cached backdrop when the setting is toggled.
-          width: size.width,
-          height: size.height,
-          fallbackColor: media == null ? bgColor : Theme.of(context).colorScheme.surfaceContainerHighest,
-        );
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
-              child: cornerBackdrop ? _buildCornerBackdrop(backdropSize, backdrop) : blurArtwork(backdrop),
-            ),
-            _buildHorizontalScrim(bgColor),
-            RasterizedGradient(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                // Hard stop at the clear point so neither ramp blends toward
-                // the other's color while fading out.
-                colors: [
-                  Colors.black.withValues(alpha: 0.45),
-                  Colors.black.withValues(alpha: 0),
-                  bgColor.withValues(alpha: 0),
-                  bgColor.withValues(alpha: 0.96),
-                ],
-                stops: const [0.0, 0.38, 0.38, 1.0],
-              ),
-            ),
-            if (media != null && showInfo)
-              Positioned(
-                left: contentLeft ?? TvLayoutConstants.horizontalInset,
-                right: MediaQuery.sizeOf(context).width * 0.43,
-                top: contentTop,
-                bottom: contentBottom,
-                // The info block still cross-fades via AnimatedSwitcher, but its
-                // saveLayers are bounded to the text region, not the screen.
-                child: AnimatedSwitcher(
-                  duration: DevicePerformance.reducedDuration(const Duration(milliseconds: 280)),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeOutCubic,
-                  // Expand instead of the default loose centered Stack so the
-                  // info keeps filling the region and holding [infoAlignment].
-                  layoutBuilder: (currentChild, previousChildren) =>
-                      Stack(fit: StackFit.expand, children: [...previousChildren, ?currentChild]),
-                  child: KeyedSubtree(
-                    key: ValueKey(media.globalKey),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (!constraints.hasBoundedHeight || constraints.maxHeight <= 0 || constraints.maxWidth <= 0) {
-                          return Align(
-                            alignment: infoAlignment,
-                            child: _buildInfo(context, media, constraints.maxWidth),
-                          );
-                        }
-
-                        return Align(
-                          alignment: infoAlignment,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: infoAlignment,
-                            child: SizedBox(
-                              width: constraints.maxWidth,
-                              child: _buildInfo(context, media, constraints.maxWidth),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+        return _ArtworkShownScope(
+          builder: (context, artworkShown) {
+            final backdrop = CyclingMediaBackdrop(
+              mediaKey: media?.globalKey,
+              imagePaths: media?.heroRotationPaths(containerAspectRatio: containerAspect) ?? const [],
+              fallbackImagePaths: fallbackPaths,
+              client: client,
+              localArtworkPathResolver: localArtworkPathResolver == null
+                  ? null
+                  : (path) => localArtworkPathResolver!(path),
+              allowNetwork: allowNetwork,
+              // Always request at full-screen size: the corner box only crops the
+              // layout. A mode-dependent size would change the transcode URL and
+              // cold-start every cached backdrop when the setting is toggled.
+              width: size.width,
+              height: size.height,
+              fallbackColor: media == null ? bgColor : Theme.of(context).colorScheme.surfaceContainerHighest,
+              onArtworkShown: (mediaKey) => artworkShown.value = mediaKey,
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: cornerBackdrop ? _buildCornerBackdrop(backdropSize, backdrop) : blurArtwork(backdrop),
+                ),
+                _buildHorizontalScrim(bgColor),
+                RasterizedGradient(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    // Hard stop at the clear point so neither ramp blends toward
+                    // the other's color while fading out.
+                    colors: [
+                      Colors.black.withValues(alpha: 0.45),
+                      Colors.black.withValues(alpha: 0),
+                      bgColor.withValues(alpha: 0),
+                      bgColor.withValues(alpha: 0.96),
+                    ],
+                    stops: const [0.0, 0.38, 0.38, 1.0],
                   ),
                 ),
-              ),
-          ],
+                if (media != null && showInfo)
+                  Positioned(
+                    left: contentLeft ?? TvLayoutConstants.horizontalInset,
+                    right: MediaQuery.sizeOf(context).width * 0.43,
+                    top: contentTop,
+                    bottom: contentBottom,
+                    // Holds the previous item's info until the new artwork starts
+                    // showing, so text and picture change together.
+                    child: _ArtworkSyncedItem(
+                      item: media,
+                      artworkShown: artworkShown,
+                      builder: (context, shownMedia) => _buildInfoSwitcher(context, shownMedia),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
+    );
+  }
+
+  /// The info block's change, timed to the artwork: it swaps as the new
+  /// artwork starts fading in (see [_ArtworkSyncedItem]) and cross-fades over
+  /// the same duration and curve as [CyclingMediaBackdrop]'s fade. Its
+  /// saveLayers stay bounded to the text region, not the screen.
+  Widget _buildInfoSwitcher(BuildContext context, MediaItem media) {
+    final currentKey = ValueKey(media.globalKey);
+    final fade = DevicePerformance.reducedDuration(CyclingMediaBackdrop.defaultFadeDuration);
+    return AnimatedSwitcher(
+      duration: fade,
+      // Expand instead of the default loose centered Stack so the info keeps
+      // filling the region and holding [infoAlignment]. Only the latest
+      // outgoing child is kept, so quick presses can't stack fading copies.
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        children: [if (previousChildren.isNotEmpty) previousChildren.last, ?currentChild],
+      ),
+      // In: the artwork's curve. Out (run in reverse): its mirror, so the two
+      // opacities always sum to one, like the artwork's layers.
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: CyclingMediaBackdrop.fadeCurve,
+          reverseCurve: CyclingMediaBackdrop.fadeCurve.flipped,
+        ),
+        child: child,
+      ),
+      child: KeyedSubtree(
+        key: currentKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (!constraints.hasBoundedHeight || constraints.maxHeight <= 0 || constraints.maxWidth <= 0) {
+              return Align(alignment: infoAlignment, child: _buildInfo(context, media, constraints.maxWidth));
+            }
+
+            return Align(
+              alignment: infoAlignment,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: infoAlignment,
+                child: SizedBox(width: constraints.maxWidth, child: _buildInfo(context, media, constraints.maxWidth)),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -402,4 +431,104 @@ class TvSpotlightBackground extends StatelessWidget {
   double _metadataFontSize(double scale) => (compact ? 16 : 18) * scale;
 
   double _summaryFontSize(double scale) => (compact ? 16 : 20) * scale;
+}
+
+/// Owns the "which item's artwork is on screen" signal shared by the
+/// spotlight's backdrop (which reports it) and its info block (which follows).
+class _ArtworkShownScope extends StatefulWidget {
+  const _ArtworkShownScope({required this.builder});
+
+  final Widget Function(BuildContext context, ValueNotifier<Object?> artworkShown) builder;
+
+  @override
+  State<_ArtworkShownScope> createState() => _ArtworkShownScopeState();
+}
+
+class _ArtworkShownScopeState extends State<_ArtworkShownScope> {
+  final _artworkShown = ValueNotifier<Object?>(null);
+
+  @override
+  void dispose() {
+    _artworkShown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _artworkShown);
+}
+
+/// Shows [item] once its artwork has started showing (per [artworkShown]), or
+/// after [maxWait] so a slow server never leaves the old info stranded.
+/// Until then it keeps building the previously shown item.
+class _ArtworkSyncedItem extends StatefulWidget {
+  const _ArtworkSyncedItem({
+    required this.item,
+    required this.artworkShown,
+    required this.builder,
+  });
+
+  static const maxWait = Duration(milliseconds: 300);
+
+  final MediaItem item;
+  final ValueListenable<Object?> artworkShown;
+  final Widget Function(BuildContext context, MediaItem shown) builder;
+
+  @override
+  State<_ArtworkSyncedItem> createState() => _ArtworkSyncedItemState();
+}
+
+class _ArtworkSyncedItemState extends State<_ArtworkSyncedItem> {
+  late MediaItem _shown = widget.item;
+  Timer? _maxWaitTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.artworkShown.addListener(_onArtworkShown);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ArtworkSyncedItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.artworkShown != widget.artworkShown) {
+      oldWidget.artworkShown.removeListener(_onArtworkShown);
+      widget.artworkShown.addListener(_onArtworkShown);
+    }
+    if (widget.item.globalKey == _shown.globalKey) {
+      // Same item (e.g. refreshed metadata): follow it at once.
+      _maxWaitTimer?.cancel();
+      _shown = widget.item;
+      return;
+    }
+    if (widget.artworkShown.value == widget.item.globalKey) {
+      _show();
+      return;
+    }
+    _maxWaitTimer?.cancel();
+    _maxWaitTimer = Timer(DevicePerformance.reducedDuration(_ArtworkSyncedItem.maxWait), () {
+      if (mounted) setState(_show);
+    });
+  }
+
+  void _onArtworkShown() {
+    if (widget.artworkShown.value == widget.item.globalKey && _shown.globalKey != widget.item.globalKey) {
+      setState(_show);
+    }
+  }
+
+  void _show() {
+    _maxWaitTimer?.cancel();
+    _maxWaitTimer = null;
+    _shown = widget.item;
+  }
+
+  @override
+  void dispose() {
+    _maxWaitTimer?.cancel();
+    widget.artworkShown.removeListener(_onArtworkShown);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _shown);
 }
