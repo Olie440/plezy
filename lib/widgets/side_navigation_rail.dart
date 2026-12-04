@@ -525,6 +525,18 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   bool get _showDownloads => !PlatformDetector.isAppleTV();
 
+  /// TV trims the rail to Home, the libraries themselves, Live TV and
+  /// Settings: no Explore/Search, and no Libraries header — each visible
+  /// library is a top-level destination instead.
+  bool get _tvLayout => PlatformDetector.isTV();
+
+  /// Downloads stays on TV only while offline, where it is the one thing
+  /// left to watch.
+  bool get _showDownloadsItem => _showDownloads && (!_tvLayout || widget.isOfflineMode);
+
+  /// Libraries shown on the closed TV rail; opening it reveals the rest.
+  static const int tvCollapsedLibraryCount = 4;
+
   /// macOS has the system green button; mobile/TV have no OS fullscreen toggle.
   bool get _showFullscreenToggle => Platform.isWindows || Platform.isLinux;
 
@@ -653,6 +665,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         return _kExplore;
       case NavigationTabId.libraries:
         final libKey = widget.selectedLibraryKey;
+        if (_tvLayout) {
+          return libKey == null ? _kHome : '$_kLibraryItemPrefix:${_LibraryNavSection.visible.name}:$libKey';
+        }
         if (libKey != null && _librariesExpanded) {
           final visibleKey = '$_kLibraryItemPrefix:${_LibraryNavSection.visible.name}:$libKey';
           if (_mountedFocusNodeFor(visibleKey) != null) return visibleKey;
@@ -665,7 +680,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       case NavigationTabId.search:
         return _kSearch;
       case NavigationTabId.downloads:
-        return _showDownloads ? _kDownloads : null;
+        return _showDownloadsItem ? _kDownloads : null;
       case NavigationTabId.settings:
         return _kSettings;
       case NavigationTabId.liveTv:
@@ -791,7 +806,15 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     return [
       if (hasProfile) _kProfile,
       if (widget.isOfflineMode && widget.onReconnect != null) _kReconnect,
-      if (!widget.isOfflineMode) ...[
+      if (!widget.isOfflineMode && _tvLayout) ...[
+        _kHome,
+        if (hasNowPlaying) _kNowPlaying,
+        // Every library, the overflow too: the TV rail opens whenever it
+        // holds focus, so D-pad never lands on a clipped row.
+        ..._focusKeysForLibraryRows(visibleRows),
+        if (hasLiveTv) 'liveTv',
+      ],
+      if (!widget.isOfflineMode && !_tvLayout) ...[
         _kHome,
         if (hasNowPlaying) _kNowPlaying,
         _kLibraries,
@@ -809,7 +832,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         if (hasExplore) _kExplore,
         _kSearch,
       ],
-      if (_showDownloads) _kDownloads,
+      if (_showDownloadsItem) _kDownloads,
       _kSettings,
       if (_showFullscreenToggle) _kFullscreen,
     ];
@@ -939,7 +962,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         final hasExplore = hasExploreSource && SettingsService.instance.read(SettingsService.showExploreTab);
         // Server grouping: only when multi-server AND the user-facing toggle is on.
         final groupByServerSetting = SettingsService.instance.read(SettingsService.groupLibrariesByServer);
-        final showServerHeaders = serverIds.length > 1 && groupByServerSetting;
+        final showServerHeaders = !_tvLayout && serverIds.length > 1 && groupByServerSetting;
         _collapsedServerGroupKeys.retainAll(
           _buildServerGroupStateKeys(visibleLibraries, hiddenLibraries, showServerHeaders: showServerHeaders),
         );
@@ -948,8 +971,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           section: _LibraryNavSection.visible,
           showServerHeaders: showServerHeaders,
         );
+        // The TV rail lists visible libraries only; hidden ones stay hidden.
+        final hasHiddenLibraries = !_tvLayout && hiddenLibraries.isNotEmpty;
         final hiddenRows = _buildLibraryRows(
-          hiddenLibraries,
+          hasHiddenLibraries ? hiddenLibraries : const [],
           section: _LibraryNavSection.hidden,
           showServerHeaders: showServerHeaders,
         );
@@ -957,7 +982,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           _buildValidFocusKeys(
             visibleRows: visibleRows,
             hiddenRows: hiddenRows,
-            hasHiddenLibraries: hiddenLibraries.isNotEmpty,
+            hasHiddenLibraries: hasHiddenLibraries,
             hasLiveTv: hasLiveTv,
             hasNowPlaying: nowPlayingTrack != null,
             hasExplore: hasExplore,
@@ -967,7 +992,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         final focusOrder = _buildFocusOrder(
           visibleRows,
           hiddenRows,
-          hasHiddenLibraries: hiddenLibraries.isNotEmpty,
+          hasHiddenLibraries: hasHiddenLibraries,
           hasLiveTv: hasLiveTv,
           hasNowPlaying: nowPlayingTrack != null,
           hasExplore: hasExplore,
@@ -1095,14 +1120,18 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                                 ),
                                                 const SizedBox(height: _itemGap),
                                               ],
-                                              _buildLibrariesSection(
-                                                visibleRows,
-                                                hiddenRows,
-                                                hiddenLibraries.length,
-                                                t,
-                                                isCollapsed: isCollapsed,
-                                              ),
-                                              const SizedBox(height: _itemGap),
+                                              if (_tvLayout)
+                                                _buildTvLibraryItems(visibleRows, isCollapsed: isCollapsed)
+                                              else ...[
+                                                _buildLibrariesSection(
+                                                  visibleRows,
+                                                  hiddenRows,
+                                                  hiddenLibraries.length,
+                                                  t,
+                                                  isCollapsed: isCollapsed,
+                                                ),
+                                                const SizedBox(height: _itemGap),
+                                              ],
                                               if (context.watch<MultiServerProvider>().hasLiveTv) ...[
                                                 _buildNavItem(
                                                   icon: Symbols.live_tv_rounded,
@@ -1115,7 +1144,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                                 ),
                                                 const SizedBox(height: _itemGap),
                                               ],
-                                              if (hasExplore) ...[
+                                              if (hasExplore && !_tvLayout) ...[
                                                 _buildNavItem(
                                                   icon: Symbols.explore_rounded,
                                                   selectedIcon: Symbols.explore_rounded,
@@ -1127,20 +1156,22 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                                 ),
                                                 const SizedBox(height: _itemGap),
                                               ],
-                                              _buildNavItem(
-                                                icon: Symbols.search_rounded,
-                                                selectedIcon: Symbols.search_rounded,
-                                                label: Translations.of(context).common.search,
-                                                isSelected: widget.selectedTab == NavigationTabId.search,
-                                                onTap: () => widget.onDestinationSelected(NavigationTabId.search),
-                                                focusNode: _focusTracker.get(_kSearch),
-                                                isCollapsed: isCollapsed,
-                                              ),
-                                              const SizedBox(height: _itemGap),
+                                              if (!_tvLayout) ...[
+                                                _buildNavItem(
+                                                  icon: Symbols.search_rounded,
+                                                  selectedIcon: Symbols.search_rounded,
+                                                  label: Translations.of(context).common.search,
+                                                  isSelected: widget.selectedTab == NavigationTabId.search,
+                                                  onTap: () => widget.onDestinationSelected(NavigationTabId.search),
+                                                  focusNode: _focusTracker.get(_kSearch),
+                                                  isCollapsed: isCollapsed,
+                                                ),
+                                                const SizedBox(height: _itemGap),
+                                              ],
                                             ],
                                             // Downloads (hidden on Apple TV — no user
                                             // file storage)
-                                            if (_showDownloads) ...[
+                                            if (_showDownloadsItem) ...[
                                               _buildNavItem(
                                                 icon: Symbols.download_rounded,
                                                 selectedIcon: Symbols.download_rounded,
@@ -1362,6 +1393,52 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       onTap: () => unawaited(FullscreenStateManager().toggleFullscreen()),
       focusNode: _focusTracker.get(_kFullscreen),
       onNavigateRight: widget.onNavigateToContent,
+    );
+  }
+
+  /// TV: each visible library is a top-level rail destination. The closed
+  /// rail shows the first [tvCollapsedLibraryCount]; the rest unfold in step
+  /// with the width morph when it opens.
+  Widget _buildTvLibraryItems(List<_LibraryNavRow> rows, {required bool isCollapsed}) {
+    final items = [
+      for (final row in rows)
+        if (row is _LibraryItemRow) row,
+    ];
+    Widget buildItem(_LibraryItemRow row) => Padding(
+      padding: const EdgeInsets.only(bottom: _itemGap),
+      child: _buildTvLibraryItem(row, isCollapsed: isCollapsed),
+    );
+    final overflow = items.skip(tvCollapsedLibraryCount).toList();
+    return Column(
+      mainAxisSize: .min,
+      crossAxisAlignment: .stretch,
+      children: [
+        ...items.take(tvCollapsedLibraryCount).map(buildItem),
+        if (overflow.isNotEmpty)
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: isCollapsed ? 0.0 : 1.0),
+            duration: expandDuration,
+            curve: expandCurve,
+            builder: (context, value, child) => ClipRect(
+              child: Align(alignment: .topCenter, heightFactor: value, child: child),
+            ),
+            child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: overflow.map(buildItem).toList()),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTvLibraryItem(_LibraryItemRow row, {required bool isCollapsed}) {
+    final library = row.library;
+    final icon = ContentTypeHelper.getLibraryIcon(library.kind.id);
+    return _buildNavItem(
+      icon: icon,
+      selectedIcon: icon,
+      label: row.showServerName ? '${library.title} (${library.serverName})' : library.title,
+      isSelected: widget.selectedTab == NavigationTabId.libraries && widget.selectedLibraryKey == library.globalKey,
+      onTap: () => widget.onLibrarySelected(library.globalKey),
+      focusNode: _focusTracker.get(_libraryItemFocusKey(row.section, library)),
+      isCollapsed: isCollapsed,
     );
   }
 

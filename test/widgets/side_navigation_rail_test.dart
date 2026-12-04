@@ -758,6 +758,10 @@ void main() {
     expect(_railSurfaceOpacity(tester).opacity, 1.0);
 
     await gesture.moveTo(tester.getBottomRight(rail) + const Offset(100, -10));
+    // Outlast the hover-exit collapse delay: with nothing animating under the
+    // cursor (the trimmed TV rail leaves its centre empty) pumpAndSettle
+    // alone would return before the timer fires.
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
 
     expect(tester.getSize(rail).width, SideNavigationRailState.tvCollapsedWidth);
@@ -975,5 +979,63 @@ void main() {
     expect(focusNode.hasFocus, isTrue);
     expect(_railItemDecoration(tester, item)?.color, isNotNull);
     expect(parentBuilds, 1);
+  });
+
+  group('TV rail lists libraries as top-level items', () {
+    final tvLibraries = [
+      for (var i = 1; i <= 6; i++)
+        _library(id: '$i', title: 'Library $i', serverId: ServerId('s1'), serverName: 'Server'),
+    ];
+    Finder railItem(String label) =>
+        find.byWidgetPredicate((w) => w is NavigationRailItem && w.collapsedLabel == label);
+    double homeToSettings(WidgetTester tester) =>
+        tester.getRect(railItem('Settings')).top - tester.getRect(railItem('Home')).top;
+
+    Future<void> pumpTvRail(
+      WidgetTester tester, {
+      bool focused = false,
+      GlobalKey<SideNavigationRailState>? key,
+    }) async {
+      await TvDetectionService.getInstance();
+      TvDetectionService.setForceTVSync(true);
+      await _pumpBasicRail(tester, libraries: tvLibraries, isSidebarFocused: focused, sideNavKey: key, height: 800);
+    }
+
+    testWidgets('no Libraries header, Explore, Search or Downloads', (tester) async {
+      await pumpTvRail(tester);
+
+      for (final label in ['Libraries', 'Explore', 'Search', 'Downloads']) {
+        expect(railItem(label), findsNothing, reason: label);
+      }
+      expect(railItem('Home'), findsOneWidget);
+      expect(railItem('Settings'), findsOneWidget);
+      expect(railItem('Library 1'), findsOneWidget);
+    });
+
+    testWidgets('closed rail shows the first four libraries', (tester) async {
+      await pumpTvRail(tester);
+
+      // Home, four libraries, then Settings: rows five and six take no space.
+      expect(homeToSettings(tester), closeTo(5 * (NavigationRailItem.collapsedItemHeight + 4), 0.5));
+    });
+
+    testWidgets('open rail shows every library', (tester) async {
+      await pumpTvRail(tester, focused: true);
+
+      // Home plus all six libraries above Settings, at the expanded row height.
+      expect(homeToSettings(tester), closeTo(7 * (48 + 4), 0.5));
+    });
+
+    testWidgets('D-pad walks Home, every library, then Settings', (tester) async {
+      final key = GlobalKey<SideNavigationRailState>();
+      await pumpTvRail(tester, focused: true, key: key);
+
+      key.currentState!.focusHomeItem();
+      await tester.pumpAndSettle();
+      for (final label in [for (var i = 1; i <= 6; i++) 'Library $i', 'Settings']) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        expect(tester.widget<NavigationRailItem>(railItem(label)).focusNode.hasFocus, isTrue, reason: label);
+      }
+    });
   });
 }
