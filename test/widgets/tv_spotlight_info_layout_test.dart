@@ -16,7 +16,7 @@ const _summary = 'A short summary for the spotlight.';
 
 const _item = MediaItem.plex(id: 'movie_1', kind: MediaKind.movie, title: 'Spotlight Movie', summary: _summary);
 
-Future<void> _pumpSpotlight(WidgetTester tester, {Alignment? infoAlignment}) async {
+Future<void> _pumpSpotlight(WidgetTester tester, {Alignment? infoAlignment, ThemeData? theme}) async {
   await SettingsService.getInstance();
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1;
@@ -26,6 +26,7 @@ Future<void> _pumpSpotlight(WidgetTester tester, {Alignment? infoAlignment}) asy
   await tester.pumpWidget(
     TranslationProvider(
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: SizedBox.expand(
             child: infoAlignment == null
@@ -87,5 +88,11 @@ void main() {
 
     final summary = tester.widget<Text>(find.text(_summary));
     expect(summary.style?.fontSize, closeTo(16 * TvLayoutConstants.scaleForSize(const Size(1920, 1080)), 0.01));
+  });
+
+  testWidgets('spotlight summary is plain white on a dark theme', (tester) async {
+    await _pumpSpotlight(tester, theme: ThemeData.dark());
+
+    expect(tester.widget<Text>(find.text(_summary)).style?.color, Colors.white);
   });
 }

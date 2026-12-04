@@ -221,7 +221,9 @@ class TvSpotlightBackground extends StatelessWidget {
             maxLines: compact ? 3 : 4,
             overflow: .ellipsis,
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.78),
+              // Plain white on dark themes; light themes keep full-strength
+              // onSurface so the text stays readable.
+              color: Theme.of(context).brightness == Brightness.dark ? Colors.white : colorScheme.onSurface,
               fontSize: _summaryFontSize(scale),
               height: compact ? 1.34 : 1.45,
             ),
