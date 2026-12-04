@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -5,6 +7,7 @@ import '../i18n/strings.g.dart';
 import '../media/catalog_item_ref.dart';
 import '../media/media_hub.dart';
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
 import '../models/catalog/catalog_item.dart';
 import '../navigation/main_screen_scope.dart';
@@ -177,10 +180,59 @@ class _CatalogSpotlightBackground extends StatefulWidget {
   State<_CatalogSpotlightBackground> createState() => _CatalogSpotlightBackgroundState();
 }
 
+/// Fills the gaps in a season's shelf listing (no description, logo, scores
+/// or year is common) from its show's full metadata, which carries every
+/// rating source (IMDb, Rotten Tomatoes, …) rather than a listing's one or two.
+@visibleForTesting
+MediaItem withSeriesFallback(MediaItem season, MediaItem? series) {
+  if (series == null || season.kind != MediaKind.season) return season;
+  String? orSeries(String? own, String? fallback) => own != null && own.isNotEmpty ? own : fallback;
+  final ownRatings = season.ratings;
+  final hasRatings = (ownRatings != null && ownRatings.isNotEmpty) || season.rating != null;
+  final ownBackdrops = season.backdropPaths;
+  final hasArt = (season.artPath?.isNotEmpty ?? false) || (ownBackdrops != null && ownBackdrops.isNotEmpty);
+  return season.copyWith(
+    summary: orSeries(season.summary, series.summary),
+    clearLogoPath: orSeries(season.clearLogoPath, series.clearLogoPath),
+    contentRating: orSeries(season.contentRating, series.contentRating),
+    year: season.year ?? series.year,
+    genres: (season.genres?.isNotEmpty ?? false) ? season.genres : series.genres,
+    ratings: hasRatings ? ownRatings : series.ratings,
+    rating: hasRatings ? season.rating : series.rating,
+    artPath: hasArt ? season.artPath : series.artPath,
+    backdropPaths: hasArt ? ownBackdrops : series.backdropPaths,
+  );
+}
+
+/// Shows fetched for [withSeriesFallback], keyed by the series' global key,
+/// so revisiting a season (or its siblings) costs no request. A failed fetch
+/// is remembered as null and not retried this session.
+final _seriesFallbackCache = <String, Future<MediaItem?>>{};
+const _seriesFallbackCacheLimit = 64;
+
+Future<MediaItem?> _fetchSeries(MediaServerClient client, MediaItem season) {
+  final key = season.seriesGlobalKey;
+  final seriesId = season.grandparentId ?? season.parentId;
+  if (key == null || seriesId == null) return Future.value();
+  final cached = _seriesFallbackCache.remove(key);
+  if (cached != null) return _seriesFallbackCache[key] = cached;
+  if (_seriesFallbackCache.length >= _seriesFallbackCacheLimit) {
+    _seriesFallbackCache.remove(_seriesFallbackCache.keys.first);
+  }
+  return _seriesFallbackCache[key] = client.fetchItem(seriesId).then<MediaItem?>((item) => item, onError: (_) => null);
+}
+
+@visibleForTesting
+void debugClearSeriesFallbackCache() => _seriesFallbackCache.clear();
+
 class _CatalogSpotlightBackgroundState extends State<_CatalogSpotlightBackground> {
   CatalogItem? _catalogItem;
   MediaItem? _renderItem;
   Color? _accentColor;
+
+  /// The show behind the current season item, once fetched, and its key.
+  MediaItem? _series;
+  String? _seriesKey;
 
   @override
   void initState() {
@@ -200,11 +252,34 @@ class _CatalogSpotlightBackgroundState extends State<_CatalogSpotlightBackground
 
   void _rehydrateCatalogItem() {
     _catalogItem = widget.item?.catalogItem;
+    _loadSeriesFallback();
     _projectArtwork();
   }
 
-  void _projectArtwork() {
+  void _loadSeriesFallback() {
     final item = widget.item;
+    final client = widget.client;
+    final seriesKey = item?.kind == MediaKind.season ? item!.seriesGlobalKey : null;
+    if (_seriesKey != seriesKey) {
+      _series = null;
+      _seriesKey = null;
+    }
+    if (item == null || client == null || seriesKey == null) return;
+    unawaited(
+      _fetchSeries(client, item).then((series) {
+        if (!mounted || series == null || !identical(widget.item, item)) return;
+        setState(() {
+          _series = series;
+          _seriesKey = seriesKey;
+          _projectArtwork();
+        });
+      }),
+    );
+  }
+
+  void _projectArtwork() {
+    final source = widget.item;
+    final item = source == null ? null : withSeriesFallback(source, _series);
     final catalogItem = _catalogItem;
     if (item == null || catalogItem == null) {
       _renderItem = item;
