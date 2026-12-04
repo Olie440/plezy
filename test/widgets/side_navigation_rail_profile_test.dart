@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/i18n/strings.g.dart';
+import 'package:plezy/navigation/main_screen_scope.dart';
 import 'package:plezy/navigation/navigation_tabs.dart';
 import 'package:plezy/profiles/active_profile_provider.dart';
 import 'package:plezy/profiles/profile.dart';
@@ -21,7 +22,11 @@ import '../test_helpers/theme.dart';
 
 const _profileName = 'Olie';
 
-Future<GlobalKey<SideNavigationRailState>> _pumpRail(WidgetTester tester, {required bool tv}) async {
+Future<GlobalKey<SideNavigationRailState>> _pumpRail(
+  WidgetTester tester, {
+  required bool tv,
+  VoidCallback? refreshCurrentPage,
+}) async {
   resetSharedPreferencesForTest();
   SettingsService.resetForTesting();
   LocaleSettings.setLocaleSync(AppLocale.en);
@@ -59,12 +64,17 @@ Future<GlobalKey<SideNavigationRailState>> _pumpRail(WidgetTester tester, {requi
           home: Scaffold(
             body: SizedBox(
               height: 800,
-              child: SideNavigationRail(
-                key: railKey,
-                selectedTab: NavigationTabId.discover,
-                isSidebarFocused: false,
-                onDestinationSelected: (_) {},
-                onLibrarySelected: (_) {},
+              child: MainScreenFocusScope(
+                focusSidebar: () {},
+                sideNavigationWidth: 0,
+                refreshCurrentPage: refreshCurrentPage,
+                child: SideNavigationRail(
+                  key: railKey,
+                  selectedTab: NavigationTabId.discover,
+                  isSidebarFocused: false,
+                  onDestinationSelected: (_) {},
+                  onLibrarySelected: (_) {},
+                ),
               ),
             ),
           ),
@@ -119,9 +129,24 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
 
+    expect(find.text(t.common.refresh), findsOneWidget);
     expect(find.text(t.watchTogether.title), findsOneWidget);
     expect(find.text(t.companionRemote.title), findsOneWidget);
     expect(find.text(t.common.logout), findsOneWidget);
+  });
+
+  testWidgets('profile menu Refresh reloads the current page', (tester) async {
+    var refreshes = 0;
+    await _pumpRail(tester, tv: true, refreshCurrentPage: () => refreshes++);
+
+    tester.widget<NavigationRailItem>(_railItem(_profileName)).focusNode.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.common.refresh));
+    await tester.pumpAndSettle();
+
+    expect(refreshes, 1);
   });
 
   testWidgets('non-TV rail has no profile item (the toolbar keeps its menu)', (tester) async {

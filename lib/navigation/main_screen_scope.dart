@@ -29,6 +29,10 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
   final void Function(String libraryGlobalKey)? selectLibrary;
   final VoidCallback? openSettings;
 
+  /// Reloads the current tab's page from the server, as its toolbar refresh
+  /// button (or the desktop Ctrl/Cmd+R chord) would.
+  final VoidCallback? refreshCurrentPage;
+
   const MainScreenFocusScope({
     super.key,
     required this.focusSidebar,
@@ -39,6 +43,7 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
     this.viewportWidth,
     this.selectLibrary,
     this.openSettings,
+    this.refreshCurrentPage,
     required super.child,
   });
 

@@ -1858,6 +1858,12 @@ class _MainScreenState extends State<MainScreen>
     });
   }
 
+  /// Manual refresh of the current tab, for surfaces outside the page (the
+  /// TV profile menu) that stand in for its toolbar refresh button.
+  void _refreshCurrentPage() {
+    if (_screenKeys[_currentTab]?.currentState case final ManualRefreshable screen) screen.manualRefresh();
+  }
+
   void _openSettings() {
     if (PlatformDetector.shouldUseSideNavigation(context)) {
       _selectTab(NavigationTabId.settings);
@@ -2113,6 +2119,7 @@ class _MainScreenState extends State<MainScreen>
                     viewportWidth: viewportWidth,
                     selectLibrary: _selectLibrary,
                     openSettings: _openSettings,
+                    refreshCurrentPage: _refreshCurrentPage,
                     child: SideNavigationScope(
                       child: Stack(
                         clipBehavior: Clip.hardEdge,

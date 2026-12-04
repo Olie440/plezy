@@ -25,8 +25,8 @@ import 'profile_switching_overlay.dart';
 /// The profile menu (switch profile, manage profiles, settings, sign out),
 /// shared by the Discover toolbar and the TV side rail so both stay in sync.
 ///
-/// [includeSessionActions] adds Watch Together and Companion Remote, for
-/// surfaces (the TV rail) that have no toolbar to hold their buttons.
+/// [includeSessionActions] adds Refresh, Watch Together and Companion Remote,
+/// for surfaces (the TV rail) that have no toolbar to hold their buttons.
 List<AppMenuEntry<String>> buildProfileMenuEntries(BuildContext context, {bool includeSessionActions = false}) {
   final activeProvider = context.read<ActiveProfileProvider>();
   final activeProfile = activeProvider.active;
@@ -45,6 +45,7 @@ List<AppMenuEntry<String>> buildProfileMenuEntries(BuildContext context, {bool i
       ),
     if (switchable.isNotEmpty) const AppMenuDivider(),
     if (includeSessionActions) ...[
+      AppMenuItem<String>(value: _refresh, icon: Symbols.refresh_rounded, label: t.common.refresh),
       AppMenuItem<String>(value: _watchTogether, icon: Symbols.group_rounded, label: t.watchTogether.title),
       AppMenuItem<String>(value: _companionRemote, icon: Symbols.phone_android_rounded, label: t.companionRemote.title),
       const AppMenuDivider(),
@@ -84,6 +85,8 @@ Future<void> handleProfileMenuSelection(
       } else {
         unawaited(Navigator.push(context, buildSettingsRoute()));
       }
+    case _refresh:
+      MainScreenFocusScope.of(context, listen: false)?.refreshCurrentPage?.call();
     case _watchTogether:
       unawaited(Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen())));
     case _companionRemote:
@@ -115,6 +118,7 @@ Future<void> switchProfileWithOverlay(BuildContext context, Profile profile) asy
 }
 
 const _profilePrefix = 'profile:';
+const _refresh = 'refresh';
 const _watchTogether = 'watch_together';
 const _companionRemote = 'companion_remote';
 const _manageProfiles = 'manage_profiles';
