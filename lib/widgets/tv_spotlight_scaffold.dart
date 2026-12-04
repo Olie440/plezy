@@ -70,6 +70,7 @@ class TvSpotlightScaffold extends StatelessWidget {
     required this.resolveClient,
     required this.foreground,
     this.hideSpoilers,
+    this.spotlightTop,
   });
 
   final List<MediaHub> hubs;
@@ -78,6 +79,11 @@ class TvSpotlightScaffold extends StatelessWidget {
   final TvSpotlightClientResolver resolveClient;
   final Widget foreground;
   final bool? hideSpoilers;
+
+  /// Top of the spotlight info region. Defaults to 7.5% of the screen height
+  /// (clamped), which clears a toolbar row; screens whose toolbar keeps only
+  /// a clock can raise it to line up with that chrome.
+  final double? spotlightTop;
 
   @override
   Widget build(BuildContext context) {
@@ -98,7 +104,7 @@ class TvSpotlightScaffold extends StatelessWidget {
             tallPosterScale: TvBrowseRailLayout.compactTallPosterScale,
             widePosterScale: TvBrowseRailLayout.compactEpisodeThumbnailScale,
           );
-    final spotlightTop = (size.height * 0.075).clamp(64.0 * scale, 120.0 * scale).toDouble();
+    final spotlightTop = this.spotlightTop ?? (size.height * 0.075).clamp(64.0 * scale, 120.0 * scale).toDouble();
     final minimumSpotlightBottom = railHeight + (8 * scale);
     final baseSpotlightBottom = (size.height * 0.48).clamp(160.0, 820.0).toDouble();
     final desiredSpotlightBottom = minimumSpotlightBottom > baseSpotlightBottom

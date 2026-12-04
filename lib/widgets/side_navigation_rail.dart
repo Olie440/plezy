@@ -29,6 +29,11 @@ import '../utils/scroll_utils.dart';
 import '../utils/library_grouping.dart';
 import 'music/equalizer_icon.dart';
 import '../providers/multi_server_provider.dart';
+import '../profiles/active_profile_provider.dart';
+import '../profiles/profile.dart';
+import '../profiles/profile_avatar.dart';
+import 'app_menu.dart';
+import 'profile_menu.dart';
 import '../services/fullscreen_state_manager.dart';
 import '../theme/mono_tokens.dart';
 import '../widgets/backend_badge.dart';
@@ -86,6 +91,9 @@ class NavigationRailItem extends StatelessWidget {
   /// Fixed collapsed item height so the collapse morph interpolates between
   /// known extents (32px pill + breathing room).
   static const double collapsedItemHeight = 40;
+
+  /// Leading icon box for every destination (and the profile avatar).
+  static const double defaultIconSize = 22;
 
   final IconData icon;
   final IconData? selectedIcon;
@@ -156,7 +164,7 @@ class NavigationRailItem extends StatelessWidget {
     required this.onTap,
     required this.focusNode,
     this.autofocus = false,
-    this.iconSize = 22,
+    this.iconSize = defaultIconSize,
     this.horizontalPadding = 17,
     this.expandedContentWidth = SideNavigationRailState.expandedWidth - 24,
     this.expandedHeight = 48,
@@ -468,6 +476,12 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 350));
   static const Curve expandCurve = Curves.easeInOutCubicEmphasized;
 
+  /// Vertical centre of the first (pinned profile) rail item on TV. The TV
+  /// home toolbar's clock and the spotlight info line up on it.
+  static double tvChromeCenterY(BuildContext context) =>
+      MediaQuery.paddingOf(context).top + _tvTopPadding + NavigationRailItem.collapsedItemHeight / 2;
+  static const double _tvTopPadding = 16;
+
   static double collapsedWidthForContext(BuildContext _) => PlatformDetector.isTV() ? tvCollapsedWidth : collapsedWidth;
 
   /// Edge padding around the item column; collapsed rails center their items
@@ -476,6 +490,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     return isCollapsed ? _collapsedHorizontalPadding : _horizontalPadding;
   }
 
+  static const _kProfile = 'profile';
   static const _kHome = 'home';
   static const _kExplore = 'explore';
   static const _kNowPlaying = 'nowPlaying';
@@ -687,8 +702,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required bool hasLiveTv,
     required bool hasNowPlaying,
     required bool hasExplore,
+    required bool hasProfile,
   }) {
     return {
+      if (hasProfile) _kProfile,
       _kHome,
       if (hasNowPlaying) _kNowPlaying,
       _kLibraries,
@@ -768,9 +785,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required bool hasLiveTv,
     required bool hasNowPlaying,
     required bool hasExplore,
+    required bool hasProfile,
     required bool isCollapsed,
   }) {
     return [
+      if (hasProfile) _kProfile,
       if (widget.isOfflineMode && widget.onReconnect != null) _kReconnect,
       if (!widget.isOfflineMode) ...[
         _kHome,
@@ -853,7 +872,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   /// Calculate top padding for macOS traffic lights
   double _getTopPadding(BuildContext context) {
-    double basePadding = MediaQuery.paddingOf(context).top + 16;
+    double basePadding = MediaQuery.paddingOf(context).top + _tvTopPadding;
 
     // On macOS, add extra padding for traffic lights (when not fullscreen)
     if (Platform.isMacOS) {
@@ -900,6 +919,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     // mini-player for that.
     final musicService = context.watch<MusicPlaybackService?>();
     final nowPlayingTrack = widget.isOfflineMode || !PlatformDetector.isTV() ? null : musicService?.currentTrack;
+    // TV only: the profile menu is pinned to the top of the rail (Discover's
+    // TV toolbar keeps just the clock). Nullable watch: rail tests and hosts
+    // without a profile scope simply never show it.
+    final activeProfiles = PlatformDetector.isTV() ? context.watch<ActiveProfileProvider?>() : null;
+    final activeProfile = activeProfiles?.active;
 
     // Listen to fullscreen + the groupLibrariesByServer / showExploreTab
     // settings so the rail rebuilds when they are toggled in Appearance, and to
@@ -937,6 +961,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             hasLiveTv: hasLiveTv,
             hasNowPlaying: nowPlayingTrack != null,
             hasExplore: hasExplore,
+            hasProfile: activeProfile != null,
           ),
         );
         final focusOrder = _buildFocusOrder(
@@ -946,6 +971,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           hasLiveTv: hasLiveTv,
           hasNowPlaying: nowPlayingTrack != null,
           hasExplore: hasExplore,
+          hasProfile: activeProfile != null,
           isCollapsed: isCollapsed,
         );
         _debugAssertUniqueFocusOrder(focusOrder);
@@ -1014,6 +1040,15 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                         child: Column(
                           children: [
                             SizedBox(height: _getTopPadding(context)),
+                            // Pinned above the scrolling list so it stays at
+                            // the top while the collapsed items center.
+                            if (activeProfile != null)
+                              AnimatedPadding(
+                                padding: .fromLTRB(horizontalPadding, 0, horizontalPadding, _itemGap),
+                                duration: expandDuration,
+                                curve: expandCurve,
+                                child: _buildProfileItem(activeProfile, activeProfiles!, isCollapsed: isCollapsed),
+                              ),
                             Expanded(
                               child: AnimatedPadding(
                                 padding: .symmetric(horizontal: horizontalPadding),
@@ -1186,6 +1221,47 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       suppressSelectedBackground: widget.isSidebarFocused,
       onNavigateRight: widget.onNavigateToContent,
     );
+  }
+
+  /// Profile rail item: the active profile's avatar, opening the profile menu
+  /// (switch, manage, settings, sign out, Watch Together, Companion Remote).
+  Widget _buildProfileItem(Profile profile, ActiveProfileProvider profiles, {required bool isCollapsed}) {
+    final t = tokens(context);
+    return Builder(
+      builder: (itemContext) => NavigationRailItem(
+        icon: Symbols.account_circle_rounded,
+        // Exactly the rail icon size: the morph lays the icon out in an
+        // iconSize box, so a larger avatar was squeezed mid-animation and
+        // popped back at the endpoints (a visible jiggle).
+        iconWidget: ProfileAvatar(
+          profile: profile,
+          size: NavigationRailItem.defaultIconSize,
+          showLockBadge: false,
+          avatarUrl: profiles.avatarUrlFor(profile.id),
+        ),
+        label: Text(profile.displayName, style: const TextStyle(fontSize: 14), overflow: .ellipsis, maxLines: 1),
+        labelColor: t.textMuted,
+        collapsedLabel: profile.displayName,
+        isSelected: false,
+        isCollapsed: isCollapsed,
+        onTap: () => unawaited(_openProfileMenu(itemContext)),
+        focusNode: _focusTracker.get(_kProfile),
+        suppressSelectedBackground: widget.isSidebarFocused,
+        onNavigateRight: widget.onNavigateToContent,
+      ),
+    );
+  }
+
+  Future<void> _openProfileMenu(BuildContext anchorContext) async {
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    final value = await showAdaptiveAppMenu<String>(
+      context,
+      entries: buildProfileMenuEntries(context, includeSessionActions: true),
+      anchorRect: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      focusFirstItem: InputModeTracker.isKeyboardMode(context, listen: false),
+    );
+    if (value == null || !mounted) return;
+    await handleProfileMenuSelection(context, value);
   }
 
   /// "Now Playing" rail item — the shared equalizer as its icon (animating

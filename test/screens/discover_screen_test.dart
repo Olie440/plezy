@@ -46,6 +46,7 @@ import 'package:plezy/watch_together/watch_together.dart';
 import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:plezy/widgets/tv_browse_rail.dart';
 import 'package:plezy/widgets/system_clock.dart';
+import 'package:plezy/widgets/toolbar_scrim.dart';
 import 'package:plezy/widgets/tv_spotlight_background.dart';
 import 'package:provider/provider.dart';
 
@@ -69,7 +70,7 @@ void main() {
     TvDetectionService.debugSetAppleTVOverride(null);
   });
 
-  testWidgets('TV tab focus returns to discover browse rail instead of reload action', (tester) async {
+  testWidgets('TV toolbar shows only the clock and tab focus lands on the browse rail', (tester) async {
     final settings = await SettingsService.getInstance();
     await settings.write(SettingsService.libraryDensity, LibraryDensity.max);
     tester.view.devicePixelRatio = 1.0;
@@ -219,26 +220,30 @@ void main() {
     expect(backgroundPosition.left, -currentForegroundLeft);
     expect(backgroundPosition.width, 1280);
 
-    tester.state<FocusableActionBarState>(find.byType(FocusableActionBar)).requestFocusOnFirst();
-    await tester.pump();
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'ActionBar[0]');
+    // TV keeps only the clock in the toolbar: profile, Watch Together and
+    // Companion Remote moved into the side rail's profile menu.
+    expect(find.byType(FocusableActionBar), findsNothing);
+    expect(find.byType(SystemClock), findsOneWidget);
+    // The clock sits a little above the rail avatar's centre line with equal
+    // gaps to the top and right edges; the spotlight info starts on that line.
+    final clockBox = tester.getRect(find.ancestor(of: find.byType(SystemClock), matching: find.byType(SizedBox)).first);
+    final chromeCenterY = SideNavigationRailState.tvChromeCenterY(tester.element(find.byType(SystemClock)));
+    expect(clockBox.center.dy, closeTo(chromeCenterY - 6, 0.5));
+    expect(
+      tester.widget<Text>(find.descendant(of: find.byType(SystemClock), matching: find.byType(Text))).style?.fontSize,
+      19,
+    );
+    // Gaps measured inside the toolbar overlay, which spans the full bleed
+    // width in the app (this harness offsets the foreground on purpose).
+    final toolbar = tester.getRect(find.byType(ToolbarScrim));
+    expect(toolbar.right - clockBox.right, closeTo(clockBox.top - toolbar.top, 0.5));
+    expect(
+      tester.widget<TvSpotlightBackground>(find.byType(TvSpotlightBackground)).contentTop,
+      closeTo(chromeCenterY, 0.5),
+    );
 
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv_browse_rail');
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pump();
-
-    tester.state<FocusableActionBarState>(find.byType(FocusableActionBar)).requestFocusOnFirst();
-    await tester.pump();
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'ActionBar[0]');
-
-    (discoverKey.currentState! as FocusableTab).focusActiveTabIfReady();
     (discoverKey.currentState! as TabVisibilityAware).onTabHidden();
     await tester.pump();
-    await tester.pump();
-
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'ActionBar[0]');
-
     (discoverKey.currentState! as TabVisibilityAware).onTabShown();
     (discoverKey.currentState! as FocusableTab).focusActiveTabIfReady();
     await tester.pump();

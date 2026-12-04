@@ -33,8 +33,8 @@ import '../widgets/app_menu.dart';
 import '../widgets/clickable_cursor.dart';
 import '../widgets/loading_indicator_box.dart';
 import '../widgets/profile_switching_overlay.dart';
-import 'profile/profile_switch_screen.dart';
-import 'profile/profile_teardown.dart';
+import '../widgets/profile_menu.dart';
+import '../widgets/side_navigation_rail.dart';
 import '../profiles/active_profile_provider.dart';
 import '../profiles/profile.dart';
 import '../profiles/profile_activation.dart';
@@ -48,7 +48,6 @@ import '../mixins/refreshable.dart';
 import '../mixins/tab_visibility_aware.dart';
 import '../i18n/strings.g.dart';
 import '../utils/app_logger.dart';
-import '../utils/dialogs.dart';
 import '../utils/formatters.dart';
 import '../utils/hub_icons.dart';
 import '../utils/media_navigation_helper.dart';
@@ -62,7 +61,6 @@ import '../theme/mono_tokens.dart';
 import 'libraries/content_state_builder.dart';
 import 'libraries/state_messages.dart';
 import 'main_screen.dart';
-import '../navigation/settings_shortcut.dart';
 import '../watch_together/watch_together.dart';
 import '../providers/companion_remote_provider.dart';
 import '../widgets/companion_remote/remote_session_dialog.dart';
@@ -677,45 +675,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     return serverIds.length > 1;
   }
 
-  Future<void> _handleLogout() async {
-    final confirm = await showConfirmDialog(
-      context,
-      title: t.common.logout,
-      message: t.messages.logoutConfirm,
-      confirmText: t.common.logout,
-      isDestructive: true,
-    );
-
-    if (confirm && mounted) {
-      await logoutAllProfiles(context);
-    }
-  }
-
-  void _handleSwitchProfile(BuildContext context) {
-    Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push(MaterialPageRoute(builder: (context) => const ProfileSwitchScreen()));
-  }
-
-  void _handleOpenSettings(BuildContext context) {
-    final mainScope = MainScreenFocusScope.of(context, listen: false);
-    if (mainScope != null) {
-      mainScope.openSettings?.call();
-      return;
-    }
-
-    Navigator.push(context, buildSettingsRoute());
-  }
-
   /// Build the [FocusableAction] wrapping the user menu.
   /// Pulls live state from [ActiveProfileProvider]; the menu reuses
-  /// [_userMenuItems] for the menu contents so d-pad and tap paths
-  /// stay in sync.
+  /// [buildProfileMenuEntries] for the menu contents so the toolbar and
+  /// the TV side rail stay in sync.
   FocusableAction _buildUserMenuAction(BuildContext context) {
     final activeProvider = context.watch<ActiveProfileProvider>();
     final active = activeProvider.active;
-    final profiles = activeProvider.profiles;
 
     return FocusableAction(
       onPressed: _switchingProfile ? null : () => _userMenuKey.currentState?.showButtonMenu(focusFirstItem: true),
@@ -729,59 +695,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         adaptiveSheet: true,
         anchorAlignment: AppMenuAnchorAlignment.end,
         onSelected: (value) => unawaited(_handleUserMenuAction(context, value)),
-        entriesBuilder: (context) =>
-            _userMenuItems(context, activeProfile: active, profiles: profiles, activeProvider: activeProvider),
+        entriesBuilder: (context) => buildProfileMenuEntries(context),
       ),
     );
   }
 
-  List<AppMenuEntry<String>> _userMenuItems(
-    BuildContext context, {
-    required Profile? activeProfile,
-    required List<Profile> profiles,
-    required ActiveProfileProvider activeProvider,
-  }) {
-    final theme = Theme.of(context);
-    final switchable = profiles.where((p) => p.id != activeProfile?.id).toList();
-
-    return [
-      for (final p in switchable)
-        AppMenuItem<String>(
-          value: 'profile:${p.id}',
-          leading: ProfileAvatar(profile: p, size: 24, avatarUrl: activeProvider.avatarUrlFor(p.id)),
-          label: p.displayName,
-          trailing: p.isPinProtected
-              ? AppIcon(Symbols.lock_rounded, fill: 1, size: 14, color: theme.colorScheme.onSurfaceVariant)
-              : null,
-        ),
-      if (switchable.isNotEmpty) const AppMenuDivider(),
-      AppMenuItem<String>(value: 'manage_profiles', icon: Symbols.group_rounded, label: t.profiles.sectionTitle),
-      AppMenuItem<String>(value: 'settings', icon: Symbols.settings_rounded, label: t.common.settings),
-      AppMenuItem<String>(value: 'logout', icon: Symbols.logout_rounded, label: t.common.logout),
-    ];
-  }
-
   Future<void> _handleUserMenuAction(BuildContext context, String value) async {
     if (_switchingProfile) return;
-    if (value == 'logout') {
-      unawaited(_handleLogout());
-      return;
-    }
-    if (value == 'manage_profiles') {
-      _handleSwitchProfile(context);
-      return;
-    }
-    if (value == 'settings') {
-      _handleOpenSettings(context);
-      return;
-    }
-    if (value.startsWith('profile:')) {
-      final id = value.substring('profile:'.length);
-      final active = context.read<ActiveProfileProvider>();
-      final target = active.profiles.where((p) => p.id == id).firstOrNull;
-      if (target == null) return;
-      await _switchProfileFromMenu(target);
-    }
+    await handleProfileMenuSelection(context, value, switchProfile: _switchProfileFromMenu);
   }
 
   Future<void> _switchProfileFromMenu(Profile profile) async {
@@ -794,6 +715,45 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         setState(() => _switchingProfile = false);
       }
     }
+  }
+
+  /// TV clock: slightly larger than titleMedium, sitting a little above the
+  /// rail's pinned profile avatar line ([SideNavigationRailState.tvChromeCenterY])
+  /// with the same gap above it as to its right, so the corner reads evenly.
+  static const double _tvClockFontSize = 19;
+  static const double _tvClockLift = 6;
+
+  TextStyle? _tvClockStyle(Color foregroundColor) => Theme.of(
+    context,
+  ).textTheme.titleMedium?.copyWith(color: foregroundColor, fontWeight: .w500, fontSize: _tvClockFontSize);
+
+  double _tvClockTextHeight(TextStyle? style) => (style?.fontSize ?? 16) * (style?.height ?? 1.5);
+
+  /// Top edge of the TV clock's text box.
+  double _tvClockTop() =>
+      SideNavigationRailState.tvChromeCenterY(context) -
+      _tvClockLift -
+      _tvClockTextHeight(_tvClockStyle(Colors.white)) / 2;
+
+  /// The spotlight logo/title/description starts on the avatar's centre line.
+  double _tvSpotlightTop() => SideNavigationRailState.tvChromeCenterY(context);
+
+  Widget _buildTvClock(Color foregroundColor) {
+    final safePadding = MediaQuery.paddingOf(context);
+    final style = _tvClockStyle(foregroundColor);
+    final textHeight = _tvClockTextHeight(style);
+    final textTop = _tvClockTop();
+    // ToolbarScrim already insets its child by safe top + 8 and right + 16.
+    return Padding(
+      padding: EdgeInsets.only(
+        top: (textTop - safePadding.top - 8).clamp(0.0, double.infinity),
+        right: (textTop - safePadding.top - 16).clamp(0.0, double.infinity),
+      ),
+      child: SizedBox(
+        height: textHeight,
+        child: Center(child: SystemClock(style: style)),
+      ),
+    );
   }
 
   Widget _buildOverlaidAppBar() {
@@ -810,117 +770,119 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           const Spacer(),
           // TV only: a fullscreen leanback app hides the system clock, while a
           // phone status bar and a desktop menu bar already show one.
-          if (PlatformDetector.isTV()) ...[
-            SystemClock(
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: foregroundColor, fontWeight: .w500),
-            ),
-            const SizedBox(width: 12),
-          ],
-          Consumer2<WatchTogetherProvider, CompanionRemoteProvider>(
-            builder: (context, watchTogether, companionRemote, _) {
-              final isDesktop = PlatformDetector.shouldActAsRemoteHost(context);
-              void openWatchTogether() =>
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen()));
-              void openCompanionRemote() {
-                if (isDesktop) {
-                  RemoteSessionDialog.show(context);
-                } else {
-                  Navigator.push(context, MaterialPageRoute(builder: (context) => const MobileRemoteScreen()));
+          if (PlatformDetector.isTV()) _buildTvClock(foregroundColor) else ...[const SizedBox(width: 12)],
+          // TV keeps only the clock up here: profile, Watch Together and
+          // Companion Remote live in the side rail's profile menu.
+          if (!PlatformDetector.isTV())
+            Consumer2<WatchTogetherProvider, CompanionRemoteProvider>(
+              builder: (context, watchTogether, companionRemote, _) {
+                final isDesktop = PlatformDetector.shouldActAsRemoteHost(context);
+                void openWatchTogether() =>
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen()));
+                void openCompanionRemote() {
+                  if (isDesktop) {
+                    RemoteSessionDialog.show(context);
+                  } else {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const MobileRemoteScreen()));
+                  }
                 }
-              }
 
-              return FocusableActionBar(
-                key: _actionBarKey,
-                onNavigateLeft: _navigateToSidebar,
-                onNavigateDown: _focusContentFromAppBar,
-                actions: [
-                  FocusableAction(icon: Symbols.refresh_rounded, iconColor: foregroundColor, onPressed: manualRefresh),
-                  // Watch Together
-                  FocusableAction(
-                    onPressed: openWatchTogether,
-                    child: Stack(
-                      children: [
-                        IconButton(
-                          icon: AppIcon(
-                            Symbols.group_rounded,
-                            fill: watchTogether.isInSession ? 1 : 0,
-                            color: watchTogether.isInSession ? colorScheme.primary : foregroundColor,
-                          ),
-                          onPressed: openWatchTogether,
-                          tooltip: t.watchTogether.title,
-                        ),
-                        // Badges sit over the button they label, so they must
-                        // not swallow its hover and clicks (#2846).
-                        if (watchTogether.isInSession && watchTogether.participantCount > 1)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: IgnorePointer(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primary,
-                                  borderRadius: const BorderRadius.all(Radius.circular(8)),
-                                ),
-                                child: Text(
-                                  '${watchTogether.participantCount}',
-                                  style: TextStyle(color: colorScheme.onPrimary, fontSize: 10, fontWeight: .bold),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // Companion Remote
-                  FocusableAction(
-                    onPressed: openCompanionRemote,
-                    child: Stack(
-                      children: [
-                        IconButton(
-                          icon: AppIcon(
-                            Symbols.phone_android_rounded,
-                            fill: companionRemote.isConnected ? 1 : 0,
-                            color: companionRemote.isConnected ? colorScheme.primary : foregroundColor,
-                          ),
-                          onPressed: openCompanionRemote,
-                          tooltip: t.companionRemote.title,
-                        ),
-                        if (companionRemote.isConnected)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: IgnorePointer(
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: Colors.green,
-                                  shape: BoxShape.circle,
-                                  border: Border.fromBorderSide(BorderSide(color: foregroundColor, width: 1)),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // Server Tasks — Plex-only (`/activities` API has no
-                  // Jellyfin equivalent), hide the button entirely on
-                  // Jellyfin-only profiles so the chrome doesn't show
-                  // a permanently empty popover.
-                  if (PlatformDetector.isDesktop(context) &&
-                      context.select<MultiServerProvider, bool>((p) => p.hasOnlinePlexServers))
+                return FocusableActionBar(
+                  key: _actionBarKey,
+                  onNavigateLeft: _navigateToSidebar,
+                  onNavigateDown: _focusContentFromAppBar,
+                  actions: [
                     FocusableAction(
-                      onPressed: () => _serverActivitiesButtonKey.currentState?.togglePanel(),
-                      child: ServerActivitiesButton(key: _serverActivitiesButtonKey),
+                      icon: Symbols.refresh_rounded,
+                      iconColor: foregroundColor,
+                      onPressed: manualRefresh,
                     ),
-                  // User menu — profiles + sign out
-                  _buildUserMenuAction(context),
-                ],
-              );
-            },
-          ),
+                    // Watch Together
+                    FocusableAction(
+                      onPressed: openWatchTogether,
+                      child: Stack(
+                        children: [
+                          IconButton(
+                            icon: AppIcon(
+                              Symbols.group_rounded,
+                              fill: watchTogether.isInSession ? 1 : 0,
+                              color: watchTogether.isInSession ? colorScheme.primary : foregroundColor,
+                            ),
+                            onPressed: openWatchTogether,
+                            tooltip: t.watchTogether.title,
+                          ),
+                          // Badges sit over the button they label, so they must
+                          // not swallow its hover and clicks (#2846).
+                          if (watchTogether.isInSession && watchTogether.participantCount > 1)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary,
+                                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                                  ),
+                                  child: Text(
+                                    '${watchTogether.participantCount}',
+                                    style: TextStyle(color: colorScheme.onPrimary, fontSize: 10, fontWeight: .bold),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    // Companion Remote
+                    FocusableAction(
+                      onPressed: openCompanionRemote,
+                      child: Stack(
+                        children: [
+                          IconButton(
+                            icon: AppIcon(
+                              Symbols.phone_android_rounded,
+                              fill: companionRemote.isConnected ? 1 : 0,
+                              color: companionRemote.isConnected ? colorScheme.primary : foregroundColor,
+                            ),
+                            onPressed: openCompanionRemote,
+                            tooltip: t.companionRemote.title,
+                          ),
+                          if (companionRemote.isConnected)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: IgnorePointer(
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: Colors.green,
+                                    shape: BoxShape.circle,
+                                    border: Border.fromBorderSide(BorderSide(color: foregroundColor, width: 1)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    // Server Tasks — Plex-only (`/activities` API has no
+                    // Jellyfin equivalent), hide the button entirely on
+                    // Jellyfin-only profiles so the chrome doesn't show
+                    // a permanently empty popover.
+                    if (PlatformDetector.isDesktop(context) &&
+                        context.select<MultiServerProvider, bool>((p) => p.hasOnlinePlexServers))
+                      FocusableAction(
+                        onPressed: () => _serverActivitiesButtonKey.currentState?.togglePanel(),
+                        child: ServerActivitiesButton(key: _serverActivitiesButtonKey),
+                      ),
+                    // User menu — profiles + sign out
+                    _buildUserMenuAction(context),
+                  ],
+                );
+              },
+            ),
         ],
       ),
     );
@@ -1131,6 +1093,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       resolveSpotlight: () => _spotlight.resolve(browseHubs),
       resolveClient: _getMediaClientForItem,
       hideSpoilers: hideSpoilers,
+      spotlightTop: _tvSpotlightTop(),
       foreground: Stack(
         fit: StackFit.expand,
         clipBehavior: Clip.none,
