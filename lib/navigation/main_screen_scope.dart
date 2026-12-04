@@ -79,6 +79,13 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
     return 0.0;
   }
 
+  /// Width the side navigation reserves at rest (its closed width, or its
+  /// open width when pinned open): the content box's left edge with the rail
+  /// closed. Null outside a main screen.
+  static double? reservedSideNavigationWidthOf(BuildContext context) {
+    return _dependOn(context, MainScreenScopeAspect.layout)?.reservedSideNavigationWidth;
+  }
+
   static double foregroundWidthOf(BuildContext context) {
     final width = _dependOn(context, MainScreenScopeAspect.layout)?.foregroundWidth;
     if (width != null && width > 0) return width;

@@ -127,6 +127,10 @@ class TvSpotlightScaffold extends StatelessWidget {
             Builder(
               builder: (context) {
                 final foregroundLeft = MainScreenFocusScope.foregroundLeftOf(context);
+                // Lay the info out at the rail's resting width and slide it
+                // with the rail, like the content rails, instead of
+                // squeezing it into the space left while the rail is open.
+                final restingLeft = MainScreenFocusScope.reservedSideNavigationWidthOf(context) ?? foregroundLeft;
                 return SideNavigationBleedBuilder(
                   targetBleed: foregroundLeft,
                   child: ValueListenableBuilder<MediaItem?>(
@@ -139,7 +143,13 @@ class TvSpotlightScaffold extends StatelessWidget {
                         hideSpoilers: hideSpoilers ?? settings.read(SettingsService.hideSpoilers),
                         contentTop: spotlightTop,
                         contentBottom: spotlightBottom,
-                        contentLeft: spotlightLeft + foregroundLeft,
+                        contentLeft: spotlightLeft + restingLeft,
+                        infoTransition: (context, info) => SideNavigationBleedBuilder(
+                          targetBleed: foregroundLeft,
+                          child: info,
+                          builder: (context, animatedLeft, info) =>
+                              Transform.translate(offset: Offset(animatedLeft - restingLeft, 0), child: info),
+                        ),
                         targetWidthPx: (size.width * MediaQuery.devicePixelRatioOf(context)).ceil(),
                       );
                     },
@@ -166,6 +176,7 @@ class _CatalogSpotlightBackground extends StatefulWidget {
     required this.contentBottom,
     required this.contentLeft,
     required this.targetWidthPx,
+    this.infoTransition,
   });
 
   final MediaItem? item;
@@ -175,6 +186,7 @@ class _CatalogSpotlightBackground extends StatefulWidget {
   final double contentBottom;
   final double contentLeft;
   final int targetWidthPx;
+  final TransitionBuilder? infoTransition;
 
   @override
   State<_CatalogSpotlightBackground> createState() => _CatalogSpotlightBackgroundState();
@@ -344,6 +356,7 @@ class _CatalogSpotlightBackgroundState extends State<_CatalogSpotlightBackground
       // the card rails below are.
       infoAlignment: Alignment.topLeft,
       metadataTrailing: _buildNextEpisodeMetadata(context),
+      infoTransition: widget.infoTransition,
     );
     if (accentColor == null) return background;
     return Theme(

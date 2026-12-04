@@ -44,6 +44,10 @@ class TvSpotlightBackground extends StatelessWidget {
   /// Optional caller-owned fact appended to the existing metadata line.
   final Widget? metadataTrailing;
 
+  /// Wraps the info block once laid out, e.g. to slide it with the side
+  /// navigation by a paint-only translate instead of re-laying it out.
+  final TransitionBuilder? infoTransition;
+
   const TvSpotlightBackground({
     super.key,
     required this.item,
@@ -58,6 +62,7 @@ class TvSpotlightBackground extends StatelessWidget {
     this.localArtworkPathResolver,
     this.allowNetwork = true,
     this.metadataTrailing,
+    this.infoTransition,
   });
 
   double _scale(BuildContext context) => TvLayoutConstants.scaleOf(context);
@@ -128,10 +133,13 @@ class TvSpotlightBackground extends StatelessWidget {
                     bottom: contentBottom,
                     // Holds the previous item's info until the new artwork starts
                     // showing, so text and picture change together.
-                    child: _ArtworkSyncedItem(
-                      item: media,
-                      artworkShown: artworkShown,
-                      builder: (context, shownMedia) => _buildInfoSwitcher(context, shownMedia),
+                    child: _wrapInfo(
+                      context,
+                      _ArtworkSyncedItem(
+                        item: media,
+                        artworkShown: artworkShown,
+                        builder: (context, shownMedia) => _buildInfoSwitcher(context, shownMedia),
+                      ),
                     ),
                   ),
               ],
@@ -141,6 +149,8 @@ class TvSpotlightBackground extends StatelessWidget {
       },
     );
   }
+
+  Widget _wrapInfo(BuildContext context, Widget info) => infoTransition?.call(context, info) ?? info;
 
   /// The info block's change, timed to the artwork: it swaps as the new
   /// artwork starts fading in (see [_ArtworkSyncedItem]) and cross-fades over
@@ -461,11 +471,7 @@ class _ArtworkShownScopeState extends State<_ArtworkShownScope> {
 /// after [maxWait] so a slow server never leaves the old info stranded.
 /// Until then it keeps building the previously shown item.
 class _ArtworkSyncedItem extends StatefulWidget {
-  const _ArtworkSyncedItem({
-    required this.item,
-    required this.artworkShown,
-    required this.builder,
-  });
+  const _ArtworkSyncedItem({required this.item, required this.artworkShown, required this.builder});
 
   static const maxWait = Duration(milliseconds: 300);
 

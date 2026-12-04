@@ -180,7 +180,15 @@ void main() {
     final scale = TvLayoutConstants.scaleForSize(const Size(1280, 720));
     final spotlightLeft = (24 * scale).clamp(18.0, 40.0).toDouble();
     final spotlightBackground = tester.widget<TvSpotlightBackground>(find.byType(TvSpotlightBackground));
-    expect(spotlightBackground.contentLeft, closeTo(spotlightLeft + currentForegroundLeft, 0.001));
+    // Laid out at the rail's resting width, then slid with the rail (a
+    // paint-only translate) instead of squeezed into the space left open.
+    expect(spotlightBackground.contentLeft, closeTo(spotlightLeft + SideNavigationRailState.tvCollapsedWidth, 0.001));
+    final infoSlides = tester
+        .widgetList<Transform>(
+          find.descendant(of: find.byType(TvSpotlightBackground), matching: find.byType(Transform)),
+        )
+        .map((transform) => transform.transform.getTranslation().x);
+    expect(infoSlides, contains(closeTo(currentForegroundLeft - SideNavigationRailState.tvCollapsedWidth, 0.001)));
 
     final railHeight = TvBrowseRailLayout.estimateHeight(
       size: const Size(foregroundWidth, 720),

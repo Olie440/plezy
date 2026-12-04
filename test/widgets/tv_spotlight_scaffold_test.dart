@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/i18n/strings.g.dart';
 import 'package:plezy/media/media_rating.dart';
 import 'package:plezy/media/media_server_client.dart';
+import 'package:plezy/navigation/main_screen_scope.dart';
 import 'package:plezy/services/settings_service.dart';
+import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:plezy/media/media_backend.dart';
 import 'package:plezy/media/media_hub.dart';
 import 'package:plezy/media/media_item.dart';
@@ -179,5 +181,57 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
+  });
+
+  testWidgets('spotlight info slides with the opening rail instead of squeezing', (tester) async {
+    resetSharedPreferencesForTest();
+    SettingsService.resetForTesting();
+    LocaleSettings.setLocaleSync(AppLocale.en);
+    await SettingsService.getInstance();
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const resting = SideNavigationRailState.tvCollapsedWidth;
+    const open = SideNavigationRailState.expandedWidth;
+    final movie = testMediaItem(id: 'movie', title: 'Sliding Movie', summary: 'Stays one size.');
+    final spotlight = ValueNotifier<MediaItem?>(movie);
+    addTearDown(spotlight.dispose);
+    Widget build(double foregroundLeft) => TranslationProvider(
+      child: MaterialApp(
+        home: MainScreenFocusScope(
+          focusSidebar: () {},
+          sideNavigationWidth: foregroundLeft,
+          reservedSideNavigationWidth: resting,
+          foregroundLeft: foregroundLeft,
+          foregroundWidth: 1920 - resting,
+          viewportWidth: 1920,
+          child: TvSpotlightScaffold(
+            hubs: const [],
+            spotlightListenable: spotlight,
+            resolveSpotlight: () => spotlight.value,
+            resolveClient: (_) => null,
+            foreground: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(resting));
+    await tester.pump(const Duration(seconds: 1));
+    final closed = tester.getRect(find.text('Stays one size.'));
+
+    // MainScreen slides this whole page with the rail (as it does the card
+    // rails), so the info riding along means it holds still and keeps its
+    // size within the page on every frame, while the full-bleed backdrop
+    // counter-slides to stay pinned to the screen.
+    await tester.pumpWidget(build(open));
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getRect(find.text('Stays one size.')), closed, reason: 'frame $frame');
+    }
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
