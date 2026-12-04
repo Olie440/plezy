@@ -278,6 +278,16 @@ class NavigationRailItem extends StatelessWidget {
     );
   }
 
+  /// Labels only show over the wider part of the morph. A label that tracked
+  /// [expansion] linearly lingered faintly at the strip's edge while the rail
+  /// narrowed, most visibly the bright selected one (e.g. "Home") over the
+  /// transparent TV rail, reading as a flash on close.
+  static const double labelFadeStart = 0.5;
+
+  @visibleForTesting
+  static double labelOpacityFor(double expansion) =>
+      ((expansion - labelFadeStart) / (1 - labelFadeStart)).clamp(0.0, 1.0);
+
   /// At the endpoints only the active layout exists in the tree. Mid-morph a
   /// single icon moves with the pill geometry while label and indicator color
   /// alpha provide the crossfade without subtree opacity layers.
@@ -324,7 +334,7 @@ class NavigationRailItem extends StatelessWidget {
               height: expandedHeight,
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                child: _buildExpandedContent(context, t, labelOpacity: expansion, showLeading: false),
+                child: _buildExpandedContent(context, t, labelOpacity: labelOpacityFor(expansion), showLeading: false),
               ),
             ),
           ),
