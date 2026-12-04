@@ -146,7 +146,9 @@ class TvSpotlightScaffold extends StatelessWidget {
                         contentLeft: spotlightLeft + restingLeft,
                         infoTransition: (context, info) => SideNavigationBleedBuilder(
                           targetBleed: foregroundLeft,
-                          child: info,
+                          // Its own layer, so the slide moves cached pixels
+                          // instead of repainting the logo and text per frame.
+                          child: RepaintBoundary(child: info),
                           builder: (context, animatedLeft, info) =>
                               Transform.translate(offset: Offset(animatedLeft - restingLeft, 0), child: info),
                         ),

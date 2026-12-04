@@ -110,6 +110,7 @@ Future<void> _pumpBasicRail(
   String? selectedLibraryKey,
   List<MediaLibrary> libraries = const [],
   bool isSidebarFocused = false,
+  bool settle = true,
   bool alwaysExpanded = false,
   double? height,
   CatalogSourcesProvider? catalogSources,
@@ -160,7 +161,7 @@ Future<void> _pumpBasicRail(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 void main() {
@@ -246,8 +247,10 @@ void main() {
   testWidgets('closed desktop rail shows icon-only pill destinations', (tester) async {
     await _pumpBasicRail(tester);
 
-    // Collapsed destinations are icon-only; labels appear only expanded.
-    expect(find.text('Home'), findsNothing);
+    // Collapsed destinations are icon-only. The label is kept laid out (so
+    // opening needn't build it on its first frame) but fully transparent.
+    final homeLabel = tester.widget<RichText>(find.descendant(of: find.text('Home'), matching: find.byType(RichText)));
+    expect(homeLabel.text.style?.color?.a, 0.0);
 
     final homeItem = find.byType(NavigationRailItem).first;
     final pillFinder = find.descendant(of: homeItem, matching: find.byType(Container)).first;
@@ -995,10 +998,18 @@ void main() {
       WidgetTester tester, {
       bool focused = false,
       GlobalKey<SideNavigationRailState>? key,
+      bool settle = true,
     }) async {
       await TvDetectionService.getInstance();
       TvDetectionService.setForceTVSync(true);
-      await _pumpBasicRail(tester, libraries: tvLibraries, isSidebarFocused: focused, sideNavKey: key, height: 800);
+      await _pumpBasicRail(
+        tester,
+        libraries: tvLibraries,
+        isSidebarFocused: focused,
+        sideNavKey: key,
+        height: 800,
+        settle: settle,
+      );
     }
 
     testWidgets('no Libraries header, Explore, Search or Downloads', (tester) async {
@@ -1070,18 +1081,58 @@ void main() {
       });
     }
 
-    test('extra libraries leave early and arrive late', () {
-      // Closing: progress runs 1 → 0; gone by 40% of the way (progress 0.6).
-      expect(SideNavigationRailState.tvOverflowOpacity(1, closing: true), 1.0);
-      expect(SideNavigationRailState.tvOverflowOpacity(0.6, closing: true), 0.0);
-      // Opening: progress runs 0 → 1; invisible until 20%, fully in by 70%.
-      expect(SideNavigationRailState.tvOverflowOpacity(0.2, closing: false), 0.0);
-      expect(SideNavigationRailState.tvOverflowOpacity(0.7, closing: false), closeTo(1.0, 1e-9));
+    // Leaving the rail lifts the focused-rail suppression of the selected pill
+    // as the close starts; the open layout's side of the morph used to flash
+    // Home's pill for the length of the close.
+    testWidgets('closing: the selected item never shows its pill', (tester) async {
+      await pumpTvRail(tester, focused: true);
+      Color? homePill() => _railItemDecoration(tester, railItem('Home'))?.color;
+      expect(homePill()?.a ?? 0.0, 0.0, reason: 'open and focused');
+
+      await pumpTvRail(tester, settle: false);
+      for (var frame = 0; frame < 20; frame++) {
+        expect(homePill()?.a ?? 0.0, 0.0, reason: 'frame $frame');
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(homePill()?.a ?? 0.0, 0.0, reason: 'closed');
     });
 
-    test('closing uses the even ease, opening the emphasized curve', () {
-      expect(SideNavigationRailState.curveFor(collapsing: true), SideNavigationRailState.collapseCurve);
-      expect(SideNavigationRailState.curveFor(collapsing: false), SideNavigationRailState.expandCurve);
+    testWidgets('opening: each label moves with its icon as it fades in', (tester) async {
+      await pumpTvRail(tester);
+      final icon = find.descendant(of: railItem('Settings'), matching: find.byIcon(Symbols.settings_rounded)).first;
+      final label = find.descendant(of: railItem('Settings'), matching: find.text('Settings'));
+      Offset labelFromIcon() => tester.getRect(label).centerLeft - tester.getRect(icon).centerRight;
+
+      await hoverOpen(tester);
+      final frames = <Offset>[];
+      for (var frame = 0; frame < 12; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        frames.add(labelFromIcon());
+      }
+      await tester.pumpAndSettle();
+      final open = labelFromIcon();
+
+      for (final (frame, offset) in frames.indexed) {
+        expect(offset.dx, closeTo(open.dx, 0.5), reason: 'frame $frame');
+        expect(offset.dy, closeTo(open.dy, 0.5), reason: 'frame $frame');
+      }
+    });
+
+    test('extra libraries show only over the last 40% of open, the same both ways', () {
+      // Closing runs openness 1 → 0, so they fade out over the first 40% of
+      // the time; opening runs 0 → 1 and fades them in over the last 40%.
+      expect(SideNavigationRailState.tvOverflowOpacity(1), 1.0);
+      expect(SideNavigationRailState.tvOverflowOpacity(0.8), closeTo(0.5, 1e-9));
+      expect(SideNavigationRailState.tvOverflowOpacity(0.6), 0.0);
+      expect(SideNavigationRailState.tvOverflowOpacity(0.3), 0.0);
+    });
+
+    test('the morph eases evenly both ways, opening a little quicker', () {
+      expect(SideNavigationRailState.curveFor(collapsing: true), Curves.easeInOutCubic);
+      expect(SideNavigationRailState.curveFor(collapsing: false), Curves.easeInOutCubic);
+      expect(SideNavigationRailState.durationFor(collapsing: false), const Duration(milliseconds: 250));
+      expect(SideNavigationRailState.durationFor(collapsing: true), const Duration(milliseconds: 275));
     });
 
     testWidgets('D-pad walks Home, every library, then Settings', (tester) async {

@@ -176,8 +176,12 @@ class NavigationRailItem extends StatelessWidget {
 
   Color? _indicatorColorForLayout(MonoTokens t, {required bool focused, required bool collapsedLayout}) {
     // The collapsed TV rail is a transparent overlay strip; a persistent
-    // active pill over artwork is noise there, so it shows focus only.
-    final showSelected = isSelected && !suppressSelectedBackground && !(collapsedLayout && PlatformDetector.isTV());
+    // active pill over artwork is noise there, so it shows focus only. That
+    // holds for the whole close too: focus leaves the rail (lifting
+    // [suppressSelectedBackground]) as the close starts, so the open layout's
+    // side of the morph would otherwise flash the selected pill (e.g. Home).
+    final showSelected =
+        isSelected && !suppressSelectedBackground && !((collapsedLayout || isCollapsed) && PlatformDetector.isTV());
     if (focused) return t.text.withValues(alpha: showSelected ? selectedFocusAlpha : focusAlpha);
     if (showSelected) return t.text.withValues(alpha: 0.1);
     return null;
@@ -205,29 +209,6 @@ class NavigationRailItem extends StatelessWidget {
       2 * SideNavigationRailState.horizontalPaddingForContext(context, isCollapsed: true);
 
   /// M3E collapsed destination: an icon-only pill indicator.
-  Widget _buildCollapsedLayout(BuildContext context, MonoTokens t, {required bool focused}) {
-    final width = _collapsedItemWidth(context);
-    return SizedBox(
-      width: width,
-      height: collapsedItemHeight,
-      child: Center(
-        child: Semantics(
-          label: collapsedLabel,
-          child: Container(
-            width: width < collapsedIndicatorWidth ? width : collapsedIndicatorWidth,
-            height: collapsedIndicatorHeight,
-            alignment: .center,
-            decoration: BoxDecoration(
-              color: _indicatorColor(t, focused: focused, expansion: 0),
-              borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
-            ),
-            child: _leadingIcon(t),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// M3E expanded destination: full-width stadium indicator behind the row.
   Widget _labelAtOpacity(BuildContext context, double opacity) {
     final builder = labelBuilder;
@@ -296,11 +277,13 @@ class NavigationRailItem extends StatelessWidget {
   static double labelOpacityFor(double expansion) =>
       ((expansion - labelFadeStart) / (1 - labelFadeStart)).clamp(0.0, 1.0);
 
-  /// At the endpoints only the active layout exists in the tree. Mid-morph a
+  /// Fully open, only the expanded layout exists in the tree. Closed and
+  /// mid-morph share one layout (at 0 it draws exactly the collapsed pill and
+  /// icon, with the label laid out but transparent), so opening's first frame
+  /// only moves what is already built instead of building every label. A
   /// single icon moves with the pill geometry while label and indicator color
   /// alpha provide the crossfade without subtree opacity layers.
   Widget _buildMorphingLayouts(BuildContext context, MonoTokens t, {required bool focused, required double expansion}) {
-    if (expansion <= 0) return _buildCollapsedLayout(context, t, focused: focused);
     if (expansion >= 1) {
       return SizedBox(
         width: expandedContentWidth,
@@ -317,45 +300,61 @@ class NavigationRailItem extends StatelessWidget {
     final iconLeft = lerpDouble((collapsedWidth - iconSize) / 2, horizontalPadding, expansion);
     final iconTop = lerpDouble((collapsedHeight - iconSize) / 2, (expandedHeight - iconSize) / 2, expansion);
 
-    return SizedBox(
-      width: lerpDouble(collapsedWidth, expandedContentWidth, expansion),
-      height: lerpDouble(collapsedHeight, expandedHeight, expansion),
-      child: Stack(
-        children: [
-          Positioned(
-            left: indicatorLeft,
-            top: indicatorTop,
-            child: Container(
-              width: lerpDouble(collapsedPillWidth, expandedContentWidth, expansion),
-              height: lerpDouble(collapsedIndicatorHeight, expandedHeight, expansion),
-              decoration: BoxDecoration(
-                color: _indicatorColor(t, focused: focused, expansion: expansion),
-                borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
+    final closed = expansion <= 0;
+    return Semantics(
+      // Closed, the item reads as its short label; the hidden row stays out.
+      label: closed ? collapsedLabel : null,
+      child: SizedBox(
+        width: lerpDouble(collapsedWidth, expandedContentWidth, expansion),
+        height: lerpDouble(collapsedHeight, expandedHeight, expansion),
+        child: Stack(
+          children: [
+            Positioned(
+              left: indicatorLeft,
+              top: indicatorTop,
+              child: Container(
+                width: lerpDouble(collapsedPillWidth, expandedContentWidth, expansion),
+                height: lerpDouble(collapsedIndicatorHeight, expandedHeight, expansion),
+                decoration: BoxDecoration(
+                  color: _indicatorColor(t, focused: focused, expansion: expansion),
+                  borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            top: 0,
-            child: SizedBox(
-              width: expandedContentWidth,
-              height: expandedHeight,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                child: _buildExpandedContent(context, t, labelOpacity: labelOpacityFor(expansion), showLeading: false),
+            // The label row rides with the moving icon (its leading slot
+            // stays level with it), so each label fades in beside its icon
+            // rather than waiting at the open position for the icon to arrive.
+            Positioned(
+              left: iconLeft! - horizontalPadding,
+              top: iconTop! - (expandedHeight - iconSize) / 2,
+              child: SizedBox(
+                width: expandedContentWidth,
+                height: expandedHeight,
+                child: ExcludeSemantics(
+                  excluding: closed,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                    child: _buildExpandedContent(
+                      context,
+                      t,
+                      labelOpacity: labelOpacityFor(expansion),
+                      showLeading: false,
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: iconLeft,
-            top: iconTop,
-            child: SizedBox(
-              width: iconSize,
-              height: iconSize,
-              child: Center(child: _leadingIcon(t)),
+            Positioned(
+              left: iconLeft,
+              top: iconTop,
+              child: SizedBox(
+                width: iconSize,
+                height: iconSize,
+                child: Center(child: _leadingIcon(t)),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -473,18 +472,21 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// track tick for tick.
   /// Reduced-tier devices resolve this to zero; keep every consumer on this
   /// getter so the shell and rail continue to move in lockstep.
-  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 275));
-  static const Curve expandCurve = Curves.easeInOutCubicEmphasized;
+  static Duration get expandDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 250));
 
-  /// Closing uses an even ease instead: [expandCurve] front-loads its
-  /// movement, which makes the rail snap shut. Every consumer that tracks the
-  /// morph picks its curve via [curveFor] so they all stay in step.
+  /// An even ease both ways. The emphasized curve front-loaded its movement
+  /// (about 63% of it in the first fifth), so the costly first frame of the
+  /// morph read as a jump opening and a snap closing. Every consumer that
+  /// tracks the morph picks its curve via [curveFor] so they all stay in step.
+  static const Curve expandCurve = Curves.easeInOutCubic;
   static const Curve collapseCurve = Curves.easeInOutCubic;
 
   static Curve curveFor({required bool collapsing}) => collapsing ? collapseCurve : expandCurve;
 
-  /// Closing currently matches opening; kept separate so either can be tuned.
-  static Duration get collapseDuration => expandDuration;
+  /// Closing runs a touch longer than opening, so the rail and its extra
+  /// libraries tuck away without rushing. Same reduced-tier rule as
+  /// [expandDuration].
+  static Duration get collapseDuration => DevicePerformance.reducedDuration(const Duration(milliseconds: 275));
 
   static Duration durationFor({required bool collapsing}) => collapsing ? collapseDuration : expandDuration;
 
@@ -550,12 +552,13 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   static const int tvCollapsedLibraryCount = 4;
 
   /// Opacity of the TV rail's extra libraries (past [tvCollapsedLibraryCount])
-  /// at [progress] of the open/close tween (0 closed, 1 open, linear time).
-  /// They leave early and arrive late, so a half-faded row is never seen
-  /// sitting in place: closing fades them out over the first 40%, opening
-  /// fades them in from 20% to 70%.
-  static double tvOverflowOpacity(double progress, {required bool closing}) =>
-      closing ? ((progress - 0.6) / 0.4).clamp(0.0, 1.0) : ((progress - 0.2) / 0.5).clamp(0.0, 1.0);
+  /// at [openness], the open/close tween's linear-time value (0 closed, 1
+  /// open). They show only over its last 40%, the same both ways, so opening
+  /// is closing rewound: closing, they fade out before they have moved much
+  /// and the fast middle of the move passes with them hidden; opening, they
+  /// stay hidden through it and fade in as they settle. Shown while still
+  /// sliding out, the last row trailed the rest of the menu.
+  static double tvOverflowOpacity(double openness) => ((openness - 0.6) / 0.4).clamp(0.0, 1.0);
 
   /// macOS has the system green button; mobile/TV have no OS fullscreen toggle.
   bool get _showFullscreenToggle => Platform.isWindows || Platform.isLinux;
@@ -1441,18 +1444,18 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           TweenAnimationBuilder<double>(
             tween: Tween(end: isCollapsed ? 0.0 : 1.0),
             duration: durationFor(collapsing: isCollapsed),
-            builder: (context, value, child) => ClipRect(
-              child: Align(
-                alignment: .bottomCenter,
-                // The rail's open/close curves, run forwards in time like
-                // every other part of the morph.
-                heightFactor: isCollapsed ? 1 - collapseCurve.transform(1 - value) : expandCurve.transform(value),
-                child: Opacity(
-                  opacity: tvOverflowOpacity(value, closing: isCollapsed),
-                  child: child,
+            builder: (context, value, child) {
+              // The rail's open/close curves, run forwards in time like every
+              // other part of the morph.
+              final reveal = isCollapsed ? 1 - collapseCurve.transform(1 - value) : expandCurve.transform(value);
+              return ClipRect(
+                child: Align(
+                  alignment: .bottomCenter,
+                  heightFactor: reveal,
+                  child: Opacity(opacity: tvOverflowOpacity(value), child: child),
                 ),
-              ),
-            ),
+              );
+            },
             child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: overflow.map(buildItem).toList()),
           ),
       ],

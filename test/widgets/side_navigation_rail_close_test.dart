@@ -77,7 +77,9 @@ void main() {
         if (railWidth() < 130) expect(homeAlpha(), 0.0, reason: 'rail ${railWidth()}px wide at frame $i');
       }
       await tester.pumpAndSettle();
-      expect(find.text('Home'), findsNothing);
+      // Closed, the label stays laid out (so opening needn't build it on its
+      // first frame) but fully transparent.
+      expect(homeAlpha(), 0.0);
       lp.dispose();
       hp.dispose();
       mp.dispose();
