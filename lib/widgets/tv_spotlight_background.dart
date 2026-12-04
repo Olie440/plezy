@@ -31,6 +31,10 @@ class TvSpotlightBackground extends StatelessWidget {
   final double? contentLeft;
   final bool compact;
   final bool showInfo;
+
+  /// Where the info block (logo, metadata, summary) sits within its
+  /// [contentTop]..[contentBottom] region.
+  final Alignment infoAlignment;
   final String? Function(String? artworkPath)? localArtworkPathResolver;
   final bool allowNetwork;
 
@@ -47,6 +51,7 @@ class TvSpotlightBackground extends StatelessWidget {
     this.contentLeft,
     this.compact = false,
     this.showInfo = true,
+    this.infoAlignment = Alignment.bottomLeft,
     this.localArtworkPathResolver,
     this.allowNetwork = true,
     this.metadataTrailing,
@@ -120,7 +125,7 @@ class TvSpotlightBackground extends StatelessWidget {
                   switchInCurve: Curves.easeOutCubic,
                   switchOutCurve: Curves.easeOutCubic,
                   // Expand instead of the default loose centered Stack so the
-                  // info keeps filling the region and bottom-left aligning.
+                  // info keeps filling the region and holding [infoAlignment].
                   layoutBuilder: (currentChild, previousChildren) =>
                       Stack(fit: StackFit.expand, children: [...previousChildren, ?currentChild]),
                   child: KeyedSubtree(
@@ -128,14 +133,17 @@ class TvSpotlightBackground extends StatelessWidget {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         if (!constraints.hasBoundedHeight || constraints.maxHeight <= 0 || constraints.maxWidth <= 0) {
-                          return Align(alignment: .bottomLeft, child: _buildInfo(context, media, constraints.maxWidth));
+                          return Align(
+                            alignment: infoAlignment,
+                            child: _buildInfo(context, media, constraints.maxWidth),
+                          );
                         }
 
                         return Align(
-                          alignment: .bottomLeft,
+                          alignment: infoAlignment,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            alignment: .bottomLeft,
+                            alignment: infoAlignment,
                             child: SizedBox(
                               width: constraints.maxWidth,
                               child: _buildInfo(context, media, constraints.maxWidth),
@@ -391,5 +399,5 @@ class TvSpotlightBackground extends StatelessWidget {
 
   double _metadataFontSize(double scale) => (compact ? 16 : 18) * scale;
 
-  double _summaryFontSize(double scale) => (compact ? 18 : 20) * scale;
+  double _summaryFontSize(double scale) => (compact ? 16 : 20) * scale;
 }

@@ -259,6 +259,9 @@ class _CatalogSpotlightBackgroundState extends State<_CatalogSpotlightBackground
       contentBottom: widget.contentBottom,
       contentLeft: widget.contentLeft,
       compact: true,
+      // Pin the info to the top of its region so it stays put however tall
+      // the card rails below are.
+      infoAlignment: Alignment.topLeft,
       metadataTrailing: _buildNextEpisodeMetadata(context),
     );
     if (accentColor == null) return background;
