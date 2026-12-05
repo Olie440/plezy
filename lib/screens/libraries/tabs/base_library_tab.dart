@@ -316,6 +316,11 @@ abstract class BaseLibraryTabState<T, W extends BaseLibraryTab<T>> extends State
     _inFlightLibraryContentEpoch = null;
   }
 
+  /// The provider's current epoch for this library, or 0 without a
+  /// [LibrariesProvider].
+  @protected
+  int get currentLibraryContentEpoch => _providerLibraryContentEpoch() ?? 0;
+
   /// The provider's current epoch for this library, or `null` without a
   /// [LibrariesProvider] (nothing marks staleness then).
   int? _providerLibraryContentEpoch() {

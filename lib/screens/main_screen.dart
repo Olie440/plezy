@@ -12,6 +12,9 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
+import '../media/library_change_event.dart';
+import '../utils/library_content_notifier.dart';
+import '../utils/watch_state_notifier.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -73,6 +76,7 @@ import 'discover_screen.dart';
 import 'explore_screen.dart';
 import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
+import 'libraries/library_browse_preload.dart';
 import 'livetv/live_tv_screen.dart';
 import 'search_screen.dart';
 import 'downloads/downloads_screen.dart';
@@ -735,6 +739,96 @@ class _MainScreenState extends State<MainScreen>
     _serverStatusSub = manager.statusStream.listen((_) => tryDownloadResume());
   }
 
+  Timer? _browsePreloadTimer;
+  Timer? _browsePreloadRetryTimer;
+  Timer? _browsePreloadRefreshTimer;
+  StreamSubscription<LibraryChangeEvent>? _libraryPushSub;
+  StreamSubscription<WatchStateEvent>? _watchStateSub;
+
+  /// Something changed since the last complete preload (or one was cut
+  /// short), so the next chance should run it.
+  bool _browsePreloadDirty = false;
+
+  /// On TV, fetch the first [LibraryBrowsePreload.maxLibraries] visible
+  /// libraries' first Browse pages in the background, so picking one from the
+  /// rail shows its grid at once. Waits a few seconds so Home loads first,
+  /// then runs again only when something changes: a server push about a
+  /// library, a watch-state change, or the hourly safety refresh. Never while
+  /// a video plays; a run that was held back goes once playback ends.
+  void _scheduleBrowsePreload() {
+    if (!PlatformDetector.isTV()) return;
+    _libraryPushSub ??= LibraryContentNotifier().stream.listen(_onLibraryContentPush);
+    _watchStateSub ??= WatchStateNotifier().stream.listen(_onWatchStateChanged);
+    _browsePreloadRetryTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_browsePreloadDirty && !_isVideoPlaying && _browsePreloadTimer?.isActive != true) _runBrowsePreload();
+    });
+    _browsePreloadRefreshTimer ??= Timer.periodic(const Duration(hours: 1), (_) => _requestBrowsePreload());
+    _requestBrowsePreload(delay: const Duration(seconds: 4));
+  }
+
+  void _requestBrowsePreload({Duration delay = const Duration(seconds: 3)}) {
+    _browsePreloadDirty = true;
+    _browsePreloadTimer?.cancel();
+    _browsePreloadTimer = Timer(delay, _runBrowsePreload);
+  }
+
+  /// A server reported a library's content changed: drop that library's
+  /// copies and fetch them again shortly (pushes arrive in bursts).
+  void _onLibraryContentPush(LibraryChangeEvent event) {
+    if (!mounted || !event.hasChanges) return;
+    final lp = context.read<LibrariesProvider>();
+    for (final library in lp.libraries) {
+      if (lp.eventTargetsLibrary(event, library)) LibraryBrowsePreload.instance.invalidate(library);
+    }
+    _requestBrowsePreload();
+  }
+
+  /// Watched marks and progress are part of a first page: drop the pages of
+  /// the item's library (every library on its server when unknown).
+  void _onWatchStateChanged(WatchStateEvent event) {
+    if (!mounted) return;
+    final section = event.librarySectionGlobalKey;
+    final keys = {
+      for (final library in context.read<LibrariesProvider>().libraries)
+        if (library.serverId == event.serverId.value && (section == null || library.globalKey == section))
+          library.globalKey,
+    };
+    if (keys.isEmpty) return;
+    LibraryBrowsePreload.instance.dropFirstPages(keys.contains);
+    _requestBrowsePreload();
+  }
+
+  Future<void> _runBrowsePreload() async {
+    if (!mounted) return;
+    // Never compete with a playing video: the retry timer runs it after.
+    if (_isVideoPlaying) return;
+    _browsePreloadDirty = false;
+    final mp = context.read<MultiServerProvider>();
+    final lp = context.read<LibrariesProvider>();
+    final hidden = context.read<HiddenLibrariesProvider>().hiddenLibraryKeys;
+    final entries = [
+      for (final library in lp.libraries)
+        if (!hidden.contains(library.globalKey))
+          if (serverIdOrNull(library.serverId) case final serverId?)
+            if (mp.getClientForServer(serverId) case final client?)
+              (
+                library: library,
+                client: client,
+                canGroupByFolders: !library.isShared && client.capabilities.folderGrouping,
+              ),
+    ].take(LibraryBrowsePreload.maxLibraries).toList();
+    if (entries.isNotEmpty) {
+      final complete = await LibraryBrowsePreload.instance.preload(
+        entries,
+        epochOf: (library) => lp.libraryContentEpoch(library.globalKey),
+        shouldStop: () => _isVideoPlaying,
+      );
+      if (!complete) _browsePreloadDirty = true;
+    }
+  }
+
+  static bool get _isVideoPlaying => VideoPlayerScreenState.activeGlobalKey != null;
+
   /// Shared online-entry hook for cold startup and reconnect-from-offline.
   /// It mirrors `_invalidateAllScreens`: libraries load before tab refreshes
   /// so screens don't initialize against an empty provider and remain blank.
@@ -747,6 +841,7 @@ class _MainScreenState extends State<MainScreen>
         lp.initialize(mp.aggregationService);
         await lp.loadLibraries();
         if (!mounted) return;
+        _scheduleBrowsePreload();
         context.read<OfflineWatchSyncService>().onServersConnected();
         unawaited(context.read<DownloadProvider>().refreshMetadataFromCache());
         _resumeQueuedDownloadsForServers(
@@ -1056,6 +1151,11 @@ class _MainScreenState extends State<MainScreen>
 
   @override
   void dispose() {
+    _browsePreloadTimer?.cancel();
+    _browsePreloadRetryTimer?.cancel();
+    _browsePreloadRefreshTimer?.cancel();
+    _libraryPushSub?.cancel();
+    _watchStateSub?.cancel();
     if (_watchTogether?.navigatorOpener == _navigateToWatchTogetherMedia) _watchTogether?.navigatorOpener = null;
     WidgetsBinding.instance.removeObserver(this);
     _profileRouteObserver?.unsubscribe(this);

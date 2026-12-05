@@ -19,7 +19,6 @@ import '../../../media/media_filter.dart';
 import '../../../media/media_sort.dart';
 import '../../../widgets/settings_builder.dart';
 import '../../../services/library_query_translator.dart';
-import '../../../services/plex_constants.dart';
 import '../../../utils/error_message_utils.dart';
 import '../../../utils/app_logger.dart';
 import '../../../utils/grid_size_calculator.dart';
@@ -67,6 +66,7 @@ import '../../../utils/watch_state_notifier.dart';
 import '../../../utils/platform_detector.dart';
 import '../../../i18n/strings.g.dart';
 import '../../main_screen.dart';
+import '../library_browse_preload.dart';
 import 'base_library_tab.dart';
 
 /// Browse tab for library screen
@@ -371,6 +371,10 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
   int _firstCharactersRequestId = 0;
   static const int _fetchSize = 200;
   static const int _mediaBrowserFetchSize = 72;
+
+  /// Set while a full load fetches its first page, which may come from (and
+  /// is kept in) [LibraryBrowsePreload].
+  bool _firstPageViaPreload = false;
   Timer? _scrollIdleTimer;
   bool _rangeLoadScheduled = false;
   bool _topScrollResetScheduled = false;
@@ -390,6 +394,13 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       libraryKey: library.id,
       isShared: library.isShared,
     );
+  }
+
+  @override
+  void refresh() {
+    // A manual refresh must reach the server, not the preloaded copies.
+    LibraryBrowsePreload.instance.invalidate(widget.library);
+    super.refresh();
   }
 
   @override
@@ -658,14 +669,14 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
         // MediaBrowser filter discovery can be much slower than the paged
         // `/Items` browse request on large libraries. Load only the local sort
         // list before page 1, then fill filter values in the background.
-        final sorts = await client.fetchSortOptions(library.id, libraryType: sortLibraryType);
+        final sorts = await LibraryBrowsePreload.instance.sortOptions(client, library, sortLibraryType);
         loaded = LoadedFiltersAndSorts(filters: const [], sorts: sorts);
       } else {
         // Plex filters+sorts must resolve before items so saved-sort restoration
         // can match a saved key against the just-loaded sort list, and so the
         // first item fetch already includes the restored sort param.
-        final filtersFuture = client.fetchLibraryFiltersWithValues(library.id, libraryKind: library.kind);
-        final sortsFuture = client.fetchSortOptions(library.id, libraryType: sortLibraryType);
+        final filtersFuture = LibraryBrowsePreload.instance.filters(client, library);
+        final sortsFuture = LibraryBrowsePreload.instance.sortOptions(client, library, sortLibraryType);
         // Settle both before reading either so a dual failure can't leave an
         // unhandled error; the first error propagates as-is.
         await Future.wait([filtersFuture, sortsFuture]);
@@ -688,15 +699,10 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
         _selectedGrouping = restoredGrouping;
 
         // Restore sort
-        if (savedSort != null) {
-          final sortKey = savedSort['key'] as String?;
-          if (sortKey != null) {
-            final sort = loaded.sorts.where((s) => s.key == sortKey).firstOrNull;
-            if (sort != null) {
-              _selectedSort = sort;
-              _isSortDescending = (savedSort['descending'] as bool?) ?? false;
-            }
-          }
+        final restored = restoredBrowseSort(savedSort, loaded.sorts);
+        if (restored.sort != null) {
+          _selectedSort = restored.sort;
+          _isSortDescending = restored.descending;
         }
       });
       _notifyFiltersActive();
@@ -843,39 +849,18 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     _notifyFiltersActive();
   }
 
-  /// Plex metadata type the active grouping browses, or null when the
-  /// grouping does not pin one.
-  String? _browseTypeParam() {
-    if (_selectedGrouping != 'all' && _selectedGrouping != 'folders') {
-      final typeId = _getGroupingTypeId();
-      return typeId.isEmpty ? null : typeId;
-    }
-    if (_selectedGrouping == 'all' && widget.library.isShared) {
-      // Shared libraries: video content only (exclude library section entries).
-      return PlexMetadataType.videoCsv;
-    }
-    return null;
-  }
-
   /// The query the grid runs, for [clauses] rather than the committed
   /// selection so the filter editor can count a pending edit.
   LibraryQuery _buildQuery({required List<LibraryFilter> clauses, required int offset, required int limit}) {
-    final typeParam = _browseTypeParam();
-    final baseQuery = libraryQueryFromSelection(
+    return browseLibraryQuery(
+      library: widget.library,
+      grouping: _selectedGrouping,
       clauses: clauses,
-      libraryKind: typeParam != null ? null : widget.library.kind,
-      typeParam: typeParam,
       sortParam: _selectedSort?.getSortKey(descending: _isSortDescending),
       alphaPrefix: _mediaBrowserAlphaPrefix,
       offset: offset,
       limit: limit,
     );
-    return (baseQuery.kind == null || baseQuery.kind == MediaKind.folder) &&
-            baseQuery.includeKinds.isEmpty &&
-            _selectedGrouping == browseGroupingAll &&
-            widget.library.defaultBrowseKinds.isNotEmpty
-        ? baseQuery.copyWith(includeKinds: widget.library.defaultBrowseKinds)
-        : baseQuery;
   }
 
   /// Fetch the first flat page. [epoch] is the snapshot of the full load that
@@ -907,7 +892,13 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     });
 
     try {
-      final initialPage = await loadInitialPageWithStatus(_calculateInitialFetchSize());
+      final ({LibraryPage<MediaItem> page, bool applied}) initialPage;
+      _firstPageViaPreload = true;
+      try {
+        initialPage = await loadInitialPageWithStatus(_calculateInitialFetchSize());
+      } finally {
+        _firstPageViaPreload = false;
+      }
 
       if (!initialPage.applied || !isCurrentLibraryLoad(generation, acceptedLibraryGlobalKey)) return;
       setState(() {
@@ -951,13 +942,27 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
 
   @override
   Future<LibraryPage<MediaItem>> fetchPage(int start, int size, AbortController? abort) async {
-    final client = context.getMediaClientForLibrary(widget.library);
-    return client.fetchLibraryPagedContent(
-      widget.library.id,
-      query: _buildQuery(clauses: _selectedFilters, offset: start, limit: size),
-      libraryKind: widget.library.kind,
+    final library = widget.library;
+    final client = context.getMediaClientForLibrary(library);
+    final query = _buildQuery(clauses: _selectedFilters, offset: start, limit: size);
+    // Only a full load's first page goes through the preload copies: live
+    // refreshes and range loads must see the server.
+    final viaPreload = _firstPageViaPreload && start == 0;
+    final epoch = viaPreload ? currentLibraryContentEpoch : 0;
+    if (viaPreload) {
+      final cached = LibraryBrowsePreload.instance.cachedFirstPage(client, library, query, size: size, epoch: epoch);
+      if (cached != null) return cached;
+    }
+    final page = await client.fetchLibraryPagedContent(
+      library.id,
+      query: query,
+      libraryKind: library.kind,
       abort: abort,
     );
+    if (viaPreload && currentLibraryContentEpoch == epoch) {
+      LibraryBrowsePreload.instance.storeFirstPage(client, library, query, page, limit: size, epoch: epoch);
+    }
+    return page;
   }
 
   @override
@@ -973,38 +978,13 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     return normalizeLibraryBrowseGrouping(widget.library, grouping, canGroupByFolders: widget.canGroupByFolders);
   }
 
-  String _getGroupingTypeId() {
-    switch (_selectedGrouping) {
-      case 'movies':
-        return '1';
-      case 'shows':
-        return '2';
-      case 'seasons':
-        return '3';
-      case 'episodes':
-        return '4';
-      case 'artists':
-        return '8';
-      case 'albums':
-        return '9';
-      case 'tracks':
-        return '10';
-      default:
-        return '';
-    }
-  }
+  String _getGroupingTypeId() => browseGroupingTypeId(_selectedGrouping);
 
   /// `libraryType` for sort-option fetches. Plex music sections serve a
   /// distinct sort list per type (`?type=9|10` for albums/tracks), so the
   /// active grouping picks the type; every other grouping shares the
   /// library's own list.
-  String _sortOptionsLibraryType(String grouping) {
-    return switch (grouping) {
-      browseGroupingAlbums => MediaKind.album.id,
-      browseGroupingTracks => MediaKind.track.id,
-      _ => widget.library.kind.id,
-    };
-  }
+  String _sortOptionsLibraryType(String grouping) => browseSortOptionsLibraryType(widget.library, grouping);
 
   List<String> _getGroupingOptions() {
     return libraryBrowseGroupingOptions(widget.library, canGroupByFolders: widget.canGroupByFolders);
