@@ -843,7 +843,7 @@ class _MediaCardList extends StatelessWidget {
       if (mi.kind == MediaKind.track) return mi.trackArtistTitle;
 
       if (mi.parentIndex != null && mi.index != null) {
-        return 'S${mi.parentIndex}${_episodeNumberSuffix(mi)}';
+        return '${formatSeasonCode(mi.parentIndex!)}${_episodeNumberSuffix(mi)}';
       }
 
       if (mi.displaySubtitle != null) {
@@ -1284,7 +1284,7 @@ class _MediaCardHelpers {
     }
 
     if (mi.isEpisode && mi.parentIndex != null) {
-      final number = 'S${mi.parentIndex}${_episodeNumberSuffix(mi)}';
+      final number = '${formatSeasonCode(mi.parentIndex!)}${_episodeNumberSuffix(mi)}';
       if (showTitleImplied) {
         // The headline already names the episode; identify it by number and
         // runtime instead of repeating the title.
@@ -1511,7 +1511,7 @@ Widget _buildEpisodeSubtitleRow(
   required bool enableDetailLinks,
   required bool isOffline,
 }) {
-  final seasonLabel = 'S${mi.parentIndex}';
+  final seasonLabel = formatSeasonCode(mi.parentIndex!);
   return Row(
     children: [
       if (enableDetailLinks)
@@ -1535,7 +1535,7 @@ Widget _buildEpisodeSubtitleRow(
 /// Empty unless [SettingsService.showEpisodeNumberOnCards] is on.
 String _episodeNumberSuffix(MediaItem mi) {
   final showEp = SettingsService.instance.read(SettingsService.showEpisodeNumberOnCards);
-  return (showEp && mi.index != null) ? ' E${mi.index}' : '';
+  return (showEp && mi.index != null) ? formatEpisodeNumberCode(mi.index!) : '';
 }
 
 /// Whether the card renders any pointer detail link for this item.

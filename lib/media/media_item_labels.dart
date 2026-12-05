@@ -5,7 +5,7 @@ import 'media_kind.dart';
 String formatQueueItemSubtitle(MediaItem item) {
   final grandparentTitle = item.grandparentTitle;
   if (grandparentTitle != null && item.parentIndex != null && item.index != null) {
-    return '$grandparentTitle \u00b7 S${item.parentIndex}E${item.index}';
+    return '$grandparentTitle \u00b7 ${formatEpisodeCode(item.parentIndex!, item.index!)}';
   }
   if (grandparentTitle != null) return grandparentTitle;
   if (item.year != null) {

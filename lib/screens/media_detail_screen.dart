@@ -5062,10 +5062,13 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
 
         // Use the same format for both play and resume
         // (icon will indicate the difference)
-        return t.discover.playEpisode(season: seasonNum.toString(), episode: episodeNum.toString());
+        return t.discover.playEpisode(
+          season: seasonNum.toString().padLeft(2, '0'),
+          episode: episodeNum.toString().padLeft(2, '0'),
+        );
       } else {
         final seasonNum = defaultPlaybackSeason(_seasons)?.index ?? 1;
-        return t.discover.playEpisode(season: seasonNum.toString(), episode: '1');
+        return t.discover.playEpisode(season: seasonNum.toString().padLeft(2, '0'), episode: '01');
       }
     }
 

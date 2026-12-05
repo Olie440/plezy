@@ -1,6 +1,7 @@
 import '../i18n/strings.g.dart';
 import '../utils/json_utils.dart';
 import '../media/ids.dart';
+import '../utils/formatters.dart';
 
 /// Represents an EPG program entry (what's on a channel at a given time)
 class LiveTvProgram {
@@ -183,7 +184,9 @@ class LiveTvProgram {
 
   String get displayTitle {
     if (grandparentTitle != null && index != null) {
-      final seasonEpisode = parentIndex != null ? 'S${parentIndex}E$index' : 'E$index';
+      final seasonEpisode = parentIndex != null
+          ? formatEpisodeCode(parentIndex!, index!)
+          : formatEpisodeNumberCode(index!);
       return '$grandparentTitle - $seasonEpisode - $title';
     }
     return title;

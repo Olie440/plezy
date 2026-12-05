@@ -326,7 +326,7 @@ void main() {
       // Hide-spoilers is off, so the still is not blurred.
       expect(find.byType(ImageFiltered), findsNothing);
       // The text card content is unchanged on top of the backdrop.
-      expect(find.text('S1 E2 · Episode 2'), findsOneWidget);
+      expect(find.text('S01E02 · Episode 2'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
     });
 
@@ -336,7 +336,7 @@ void main() {
       await tester.pumpWidget(pumpablePrompt(_episode(), servers: servers.provider));
 
       expect(find.byType(OptimizedMediaImage), findsNothing);
-      expect(find.text('S1 E2 · Episode 2'), findsOneWidget);
+      expect(find.text('S01E02 · Episode 2'), findsOneWidget);
     });
 
     testWidgets('keeps the text-only card when nothing could serve the thumb', (tester) async {
@@ -345,7 +345,7 @@ void main() {
       await tester.pumpWidget(pumpablePrompt(_thumbEpisode()));
 
       expect(find.byType(OptimizedMediaImage), findsNothing);
-      expect(find.text('S1 E2 · Episode 2'), findsOneWidget);
+      expect(find.text('S01E02 · Episode 2'), findsOneWidget);
     });
 
     testWidgets('blurs the unwatched still when hide-spoilers is on', (tester) async {

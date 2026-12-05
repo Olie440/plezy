@@ -533,7 +533,7 @@ void main() {
       expect(cardData.flagsCollection.isButton, isTrue);
       expect(cardData.hasAction(ui.SemanticsAction.tap), isTrue);
 
-      for (final detailLabel in ['Semantic Series', 'S2']) {
+      for (final detailLabel in ['Semantic Series', 'S02']) {
         final detailData = tester.getSemantics(find.bySemanticsLabel(detailLabel)).getSemanticsData();
         expect(detailData.flagsCollection.isButton, isTrue);
         expect(detailData.hasAction(ui.SemanticsAction.tap), isTrue);

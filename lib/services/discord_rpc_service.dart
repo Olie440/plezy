@@ -13,6 +13,7 @@ import '../utils/platform_detector.dart';
 import '../utils/media_server_http_client.dart';
 import 'plezy_server.dart';
 import 'settings_service.dart';
+import '../utils/formatters.dart';
 
 const Duration _defaultPosterCacheTtl = Duration(hours: 3);
 const Duration _maxPosterCacheTtl = Duration(days: 365);
@@ -512,11 +513,11 @@ class DiscordRPCService {
   String? _buildState(MediaItem metadata) {
     switch (metadata.kind) {
       case MediaKind.episode:
-        // Format: "S1 E5 - Episode Title"
+        // Format: "S01E05 - Episode Title"
         final season = metadata.parentIndex;
         final episode = metadata.index;
         if (season != null && episode != null) {
-          return 'S$season E$episode - ${metadata.title ?? ''}';
+          return '${formatEpisodeCode(season, episode)} - ${metadata.title ?? ''}';
         }
         return metadata.title;
 

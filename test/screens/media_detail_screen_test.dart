@@ -526,7 +526,7 @@ void main() {
 
     expect(find.text('Season 1'), findsOneWidget);
     expect(find.text('Specials'), findsNothing);
-    expect(find.text('S1E1'), findsOneWidget);
+    expect(_playLabel('S01E01'), findsOneWidget);
   });
 
   testWidgets('TV detail exposes each season as its episode hub leading options item', (tester) async {
@@ -1185,7 +1185,7 @@ void main() {
       find.descendant(of: find.byKey(const ValueKey('tv_detail_information_semantics')), matching: heroTitle),
       findsOneWidget,
     );
-    expect(tester.getSemantics(information).label, contains('The Show, The One Where the Title Matters, S1 E1'));
+    expect(tester.getSemantics(information).label, contains('The Show, The One Where the Title Matters, S01E01'));
 
     // Genres are the show's and never change while browsing: not a hero row.
     // They stay in the announcement because the sheet the block opens has them.
@@ -1196,20 +1196,20 @@ void main() {
     // and the subtitle identifies it by number and runtime — no show name.
     final cards = find.byType(MediaCard);
     expect(find.descendant(of: cards, matching: find.text('The One Where the Title Matters')), findsOneWidget);
-    expect(find.descendant(of: cards, matching: find.text('S1 E1 · 23min')), findsOneWidget);
+    expect(find.descendant(of: cards, matching: find.text('S01E01 · 23min')), findsOneWidget);
     expect(find.descendant(of: cards, matching: find.text('The One After')), findsOneWidget);
-    expect(find.descendant(of: cards, matching: find.text('S1 E2 · 25min')), findsOneWidget);
+    expect(find.descendant(of: cards, matching: find.text('S01E02 · 25min')), findsOneWidget);
     expect(find.descendant(of: cards, matching: find.text('The Show')), findsNothing);
 
     // Play agrees with the hero: the focused episode, not a stale on-deck.
-    expect(find.text('S1E1'), findsOneWidget);
+    expect(_playLabel('S01E01'), findsOneWidget);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.widget<Text>(heroTitle).data, 'The One After');
-    expect(find.text('S1E2'), findsOneWidget);
-    expect(find.text('S1E1'), findsNothing);
+    expect(_playLabel('S01E02'), findsOneWidget);
+    expect(_playLabel('S01E01'), findsNothing);
     semantics.dispose();
   });
 
@@ -1636,7 +1636,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await settleSelection(tester);
-      expect(find.text('S1E2'), findsOneWidget);
+      expect(_playLabel('S01E02'), findsOneWidget);
       expect(status(tester), contains('4K'));
       expect(status(tester), contains('Japanese'));
       expect(status(tester), isNot(contains('English')));
@@ -2001,8 +2001,8 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('S1E2'), findsOneWidget, reason: 'fallback survives a settled empty on-deck');
-      expect(find.text('S1E1'), findsNothing);
+      expect(_playLabel('S01E02'), findsOneWidget, reason: 'fallback survives a settled empty on-deck');
+      expect(_playLabel('S01E01'), findsNothing);
     });
 
     testWidgets('returning from playback refreshes watch state without the full-screen loader', (tester) async {
@@ -2025,7 +2025,7 @@ void main() {
 
       await pumpPhoneDetail(tester, client, show, observer: observer);
 
-      expect(find.text('S1E1'), findsOneWidget, reason: 'play button targets the on-deck episode');
+      expect(_playLabel('S01E01'), findsOneWidget, reason: 'play button targets the on-deck episode');
       expect(find.text('1. Episode S1E1'), findsOneWidget);
       final childrenCallsBeforePlayback = client.childrenPageCalls.length;
       observer.pushedRouteNames.clear();
@@ -2057,7 +2057,7 @@ void main() {
 
       expect(observer.pushedRouteNames, contains(kVideoPlayerRouteName));
       // Watch state did refresh: the play button now targets the next episode.
-      expect(find.text('S1E2'), findsOneWidget);
+      expect(_playLabel('S01E02'), findsOneWidget);
       // The lightweight refresh fetches the item + on-deck only — no season
       // or episode page refetch, no early-paint (both are full-loader work).
       expect(client.childrenPageCalls.length, childrenCallsBeforePlayback);
@@ -3605,3 +3605,7 @@ class _RecordingNavigatorObserver extends NavigatorObserver {
     }
   }
 }
+
+/// The Play button's episode label, e.g. S01E02. The metadata line shows the
+/// same code, so match inside the button.
+Finder _playLabel(String code) => find.descendant(of: find.byType(FilledButton), matching: find.text(code));

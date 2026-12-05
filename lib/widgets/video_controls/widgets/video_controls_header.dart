@@ -94,7 +94,7 @@ class VideoControlsHeader extends StatelessWidget {
     final List<String> parts = [seriesName];
 
     if (hasEpisodeInfo) {
-      parts.add('S${metadata.parentIndex}E${metadata.index}');
+      parts.add(formatEpisodeCode(metadata.parentIndex!, metadata.index!));
       parts.add(itemTitle);
     }
 
@@ -110,8 +110,7 @@ class VideoControlsHeader extends StatelessWidget {
     final List<String> secondLineParts = [];
 
     if (metadata.parentIndex != null && metadata.index != null) {
-      secondLineParts.add('S${metadata.parentIndex}');
-      secondLineParts.add('E${metadata.index}');
+      secondLineParts.add(formatEpisodeCode(metadata.parentIndex!, metadata.index!));
       secondLineParts.add(itemTitle);
     }
 

@@ -126,11 +126,11 @@ void main() {
     // metadata line, and the show's genres follow it (#2217).
     expect(find.text('The Show'), findsOneWidget);
     final title = find.text('Chapter Three');
-    final metadataLine = tester.widget<Text>(find.textContaining('S1 E3'));
+    final metadataLine = tester.widget<Text>(find.textContaining('S01E03'));
     expect(title, findsOneWidget);
-    expect(tester.getBottomLeft(title).dy, lessThanOrEqualTo(tester.getTopLeft(find.textContaining('S1 E3')).dy));
+    expect(tester.getBottomLeft(title).dy, lessThanOrEqualTo(tester.getTopLeft(find.textContaining('S01E03')).dy));
     // Episode label and air date only — no appended standalone year.
-    expect(metadataLine.textSpan!.toPlainText(), 'S1 E3  •  ${formatAbbreviatedDate('2026-02-14')}');
+    expect(metadataLine.textSpan!.toPlainText(), 'S01E03  •  ${formatAbbreviatedDate('2026-02-14')}');
     expect(find.text('Drama'), findsOneWidget);
   });
 

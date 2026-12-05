@@ -181,7 +181,7 @@ class _FolderTreeItemState extends State<FolderTreeItem> with ContextMenuTapMixi
     if (item.isEpisode) {
       final parts = <String>[];
       if (item.parentIndex != null && item.index != null) {
-        parts.add('S${item.parentIndex} E${item.index}');
+        parts.add(formatEpisodeCode(item.parentIndex!, item.index!));
       }
       return parts.isNotEmpty ? parts.join(' · ') : _dedupeSubtitle(item.displaySubtitle);
     }

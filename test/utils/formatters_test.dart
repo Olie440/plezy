@@ -151,14 +151,27 @@ void main() {
   });
 
   group('formatSeasonEpisodeLabel', () {
-    test('formats season and episode numbers', () {
-      expect(formatSeasonEpisodeLabel(1, 2), 'S1 E2');
-      expect(formatSeasonEpisodeLabel(0, 10), 'S0 E10');
+    test('formats season and episode numbers as a zero-padded code', () {
+      expect(formatSeasonEpisodeLabel(1, 2), 'S01E02');
+      expect(formatSeasonEpisodeLabel(0, 10), 'S00E10');
     });
 
     test('requires both season and episode numbers', () {
       expect(formatSeasonEpisodeLabel(null, 2), isNull);
       expect(formatSeasonEpisodeLabel(1, null), isNull);
+    });
+  });
+
+  group('episode codes', () {
+    test('pad season and episode numbers to two digits', () {
+      expect(formatEpisodeCode(4, 1), 'S04E01');
+      expect(formatSeasonCode(4), 'S04');
+      expect(formatEpisodeNumberCode(1), 'E01');
+    });
+
+    test('keep numbers past two digits whole', () {
+      expect(formatEpisodeCode(12, 105), 'S12E105');
+      expect(formatEpisodeCode(2024, 3), 'S2024E03');
     });
   });
 

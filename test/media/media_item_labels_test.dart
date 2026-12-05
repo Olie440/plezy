@@ -25,7 +25,7 @@ void main() {
   test('formats episodes with show and season/episode numbers', () {
     expect(
       formatQueueItemSubtitle(item(kind: MediaKind.episode, grandparentTitle: 'Show', parentIndex: 2, index: 3)),
-      'Show \u00b7 S2E3',
+      'Show \u00b7 S02E03',
     );
   });
 

@@ -168,8 +168,19 @@ String toBulletedString(List<String> parts) {
 
 String? formatSeasonEpisodeLabel(int? season, int? episode) {
   if (season == null || episode == null) return null;
-  return 'S$season E$episode';
+  return formatEpisodeCode(season, episode);
 }
+
+/// Zero-padded episode code, e.g. S04E01.
+String formatEpisodeCode(int season, int episode) => '${formatSeasonCode(season)}${formatEpisodeNumberCode(episode)}';
+
+/// Zero-padded season code, e.g. S04.
+String formatSeasonCode(int season) => 'S${_twoDigits(season)}';
+
+/// Zero-padded episode number code, e.g. E01.
+String formatEpisodeNumberCode(int episode) => 'E${_twoDigits(episode)}';
+
+String _twoDigits(int n) => n.toString().padLeft(2, '0');
 
 String formatRating(double value) =>
     value == value.truncateToDouble() ? value.toInt().toString() : value.toStringAsFixed(1);

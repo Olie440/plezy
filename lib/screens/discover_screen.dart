@@ -1515,7 +1515,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                                   children: [
                                     if (isEpisode && heroItem.parentIndex != null && heroItem.index != null)
                                       TextSpan(
-                                        text: 'S${heroItem.parentIndex}, E${heroItem.index}: ',
+                                        text: '${formatEpisodeCode(heroItem.parentIndex!, heroItem.index!)}: ',
                                         style: TextStyle(fontWeight: .bold, color: colorScheme.onSurface),
                                       ),
                                     TextSpan(
@@ -1532,7 +1532,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                                 heroItem.index != null) ...[
                               const SizedBox(height: 12),
                               Text(
-                                'S${heroItem.parentIndex}, E${heroItem.index}: ${heroItem.title}',
+                                '${formatEpisodeCode(heroItem.parentIndex!, heroItem.index!)}: ${heroItem.title}',
                                 maxLines: 2,
                                 overflow: .ellipsis,
                                 textAlign: alignLeft ? TextAlign.left : TextAlign.center,

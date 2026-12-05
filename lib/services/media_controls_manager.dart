@@ -12,6 +12,7 @@ import '../media/media_item_types.dart';
 import '../media/media_kind.dart';
 import '../utils/app_logger.dart';
 import 'image_cache_service.dart';
+import '../utils/formatters.dart';
 
 /// Manages OS media controls integration for video playback.
 ///
@@ -328,7 +329,7 @@ class MediaControlsManager {
       }
 
       if (metadata.parentIndex != null && metadata.index != null) {
-        parts.add('S${metadata.parentIndex} E${metadata.index}');
+        parts.add(formatEpisodeCode(metadata.parentIndex!, metadata.index!));
       } else if (metadata.parentTitle != null) {
         parts.add(metadata.parentTitle!);
       }
