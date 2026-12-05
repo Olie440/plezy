@@ -377,6 +377,15 @@ android {
       }
     }
 
+    // The Flutter plugin creates `profile` from `debug`, so it is debug-signed and can't install
+    // over a release build. Sign it like release when the key is present, so a profile build can
+    // replace an installed release, keeping its data, for performance work.
+    getByName("profile") {
+      if (rootProject.file("key.properties").exists()) {
+        signingConfig = signingConfigs.getByName("release")
+      }
+    }
+
     // Instrumentation target that runs R8 (see testBuildType below).
     //
     // R8 only ever ran on `release`, so every gate in this repository exercised code
