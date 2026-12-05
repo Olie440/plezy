@@ -205,6 +205,12 @@ val prepareMpvFfmpegDevelopment = tasks.register("prepareMpvFfmpegDevelopment") 
   }
 }
 
+// Builds for one known device can drop every other ABI. Flutter's --target-platform only limits
+// the Dart snapshot; without this, plugin and CMake libraries are still compiled and packaged for
+// all of them. Comma-separated, e.g. PLEZY_ABIS=arm64-v8a.
+val plezyAbis = System.getenv("PLEZY_ABIS").orEmpty()
+  .split(",").map(String::trim).filter(String::isNotEmpty)
+
 val doviVersion = "2.3.1"
 val doviDir = layout.buildDirectory.dir("libdovi").get().asFile
 val doviArtifacts = mapOf(
@@ -326,6 +332,14 @@ android {
         abiFilters += listOf("armeabi-v7a", "arm64-v8a")
       }
     }
+
+    if (plezyAbis.isNotEmpty()) {
+      externalNativeBuild {
+        cmake {
+          abiFilters += plezyAbis
+        }
+      }
+    }
   }
 
   externalNativeBuild {
@@ -406,7 +420,14 @@ android {
       // sourceSets rule below makes the runtime the mpv-android AAR carries
       // (the one libmpv was linked against) win for std::from_chars<float>,
       // while older native consumers remain ABI-compatible.
-      pickFirsts.add("lib/*/libc++_shared.so")
+      // PLEZY_ABIS: ndk.abiFilters can't drop the other ABIs, because the Flutter Gradle plugin
+      // resets them to its own list. A pickFirst outranks an exclude, so it is narrowed too.
+      if (plezyAbis.isEmpty()) {
+        pickFirsts.add("lib/*/libc++_shared.so")
+      } else {
+        plezyAbis.forEach { abi -> pickFirsts.add("lib/$abi/libc++_shared.so") }
+        excludes += (mpvAbis - plezyAbis.toSet()).map { abi -> "lib/$abi/**" }
+      }
     }
   }
 
