@@ -48,8 +48,11 @@ class PlexImageCacheManager extends ce_cache.DefaultCacheManager {
     required http.Client Function() httpClientFactory,
     required ce_cache.CacheDirectoryProvider cacheDirectoryProvider,
   }) : super(
-         stalePeriod: const Duration(days: 14),
-         maxNrOfCacheObjects: 3000,
+         // Artwork URLs are versioned (Plex stamps each image path with its
+         // update time, Jellyfin adds the image tag), so a long-lived copy is
+         // never outdated art: keep copies a year, and plenty of them.
+         stalePeriod: const Duration(days: 365),
+         maxNrOfCacheObjects: 20000,
          httpClientFactory: httpClientFactory,
          cacheDirectoryProvider: cacheDirectoryProvider,
          httpInterceptors: const [_ArtworkCredentialInterceptor()],

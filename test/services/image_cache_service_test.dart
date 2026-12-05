@@ -230,4 +230,22 @@ void main() {
       expect(persisted.join(), isNot(contains(token)));
     });
   });
+
+  test('artwork stays cached for a year, up to 20,000 images', () async {
+    final dir = await Directory.systemTemp.createTemp('artwork_cache_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final manager = PlexImageCacheManager.forTesting(
+      httpClientFactory: () => MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
+      cacheDirectoryProvider: () async => dir,
+    );
+
+    final downloaded =
+        await manager.getFileStream('https://cdn.example/poster.jpg').firstWhere((r) => r is FileInfo) as FileInfo;
+    await manager.dispose();
+
+    expect(manager.stalePeriod, const Duration(days: 365));
+    expect(manager.maxNrOfCacheObjects, 20000);
+    // A downloaded copy is served without revalidation for the whole year.
+    expect(downloaded.validTill.isAfter(DateTime.now().add(const Duration(days: 364))), isTrue);
+  });
 }
