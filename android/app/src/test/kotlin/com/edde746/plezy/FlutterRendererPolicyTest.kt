@@ -40,6 +40,31 @@ class FlutterRendererPolicyTest {
   }
 
   @Test
+  fun shieldTvUsesImpeller() {
+    // Shield TV Pro (2019): Android 11, 64-bit Tegra X1+ with Vulkan 1.1.
+    assertEquals(FlutterRenderer.IMPELLER, select(manufacturer = "NVIDIA", sdkInt = 30))
+  }
+
+  @Test
+  fun shieldTvWithoutImpellerRequirementsStaysOnSkia() {
+    assertEquals(FlutterRenderer.SKIA, select(manufacturer = "NVIDIA", sdkInt = 30, supportsVulkan11 = false))
+    assertEquals(FlutterRenderer.SKIA, select(manufacturer = "NVIDIA", sdkInt = 30, is64Bit = false))
+    assertEquals(FlutterRenderer.SKIA, select(isEWaste = true, manufacturer = "NVIDIA", sdkInt = 30))
+  }
+
+  @Test
+  fun compatibilityBuildKeepsEveryNvidiaDeviceOnSkia() {
+    assertEquals(FlutterRenderer.SKIA, select(manufacturer = "NVIDIA", sdkInt = 30, shieldImpeller = false))
+    assertEquals(FlutterRenderer.SKIA, select(manufacturer = "NVIDIA", sdkInt = 34, shieldImpeller = false))
+  }
+
+  @Test
+  fun compatibilitySwitchLeavesOtherDevicesAlone() {
+    assertEquals(FlutterRenderer.IMPELLER, select(manufacturer = "TCL", shieldImpeller = false))
+    assertEquals(FlutterRenderer.SKIA, select(sdkInt = 30, shieldImpeller = false))
+  }
+
+  @Test
   fun ordinaryAndroidDevicesKeepAutomaticImpellerBackend() {
     assertEquals(
       FlutterRenderer.IMPELLER,
@@ -62,13 +87,15 @@ class FlutterRendererPolicyTest {
     isAndroidTv: Boolean = true,
     sdkInt: Int = 31,
     supportsVulkan11: Boolean = true,
-    is64Bit: Boolean = true
+    is64Bit: Boolean = true,
+    shieldImpeller: Boolean = true
   ): FlutterRenderer = FlutterRendererPolicy.select(
     isEWaste = isEWaste,
     manufacturer = manufacturer,
     isAndroidTv = isAndroidTv,
     sdkInt = sdkInt,
     supportsVulkan11 = supportsVulkan11,
-    is64Bit = is64Bit
+    is64Bit = is64Bit,
+    shieldImpeller = shieldImpeller
   )
 }

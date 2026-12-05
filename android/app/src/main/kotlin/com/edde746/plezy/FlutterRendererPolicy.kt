@@ -18,9 +18,22 @@ internal object FlutterRendererPolicy {
     isAndroidTv: Boolean,
     sdkInt: Int,
     supportsVulkan11: Boolean,
-    is64Bit: Boolean
+    is64Bit: Boolean,
+    shieldImpeller: Boolean = true
   ): FlutterRenderer {
     if (isEWaste) return FlutterRenderer.SKIA
+    // The Shield TV (64-bit Tegra X1/X1+, Vulkan 1.1) draws more smoothly on Impeller, which
+    // keeps its Vulkan pipelines across restarts: Skia's shader cache is wiped on every
+    // install, and its first draws stutter. Other NVIDIA devices stay on Skia, and so does the
+    // Shield in a compatibility build (PLEZY_RENDERER=compat, [shieldImpeller] false).
+    if (shieldImpeller &&
+      manufacturer.equals("NVIDIA", ignoreCase = true) &&
+      isAndroidTv &&
+      supportsVulkan11 &&
+      is64Bit
+    ) {
+      return FlutterRenderer.IMPELLER
+    }
     if (manufacturer.equals("NVIDIA", ignoreCase = true)) return FlutterRenderer.SKIA
     if (manufacturer.equals("Huawei", ignoreCase = true) ||
       manufacturer.equals("HONOR", ignoreCase = true)

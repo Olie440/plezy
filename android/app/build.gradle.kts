@@ -211,6 +211,10 @@ val prepareMpvFfmpegDevelopment = tasks.register("prepareMpvFfmpegDevelopment") 
 val plezyAbis = System.getenv("PLEZY_ABIS").orEmpty()
   .split(",").map(String::trim).filter(String::isNotEmpty)
 
+// PLEZY_RENDERER=compat keeps upstream's renderer rules, which put every NVIDIA device on Skia.
+// By default this fork runs the Shield TV on Impeller (Vulkan); see FlutterRendererPolicy.
+val plezyRendererCompat = System.getenv("PLEZY_RENDERER").orEmpty().trim().equals("compat", ignoreCase = true)
+
 val doviVersion = "2.3.1"
 val doviDir = layout.buildDirectory.dir("libdovi").get().asFile
 val doviArtifacts = mapOf(
@@ -308,6 +312,10 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 
+  buildFeatures {
+    buildConfig = true
+  }
+
   defaultConfig {
     applicationId = "com.edde746.plezy"
     minSdk = 25 // Fire OS 6.x (API 25); the mpv-android AAR shares the same floor
@@ -315,6 +323,7 @@ android {
     versionCode = flutter.versionCode
     versionName = flutter.versionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    buildConfigField("boolean", "SHIELD_IMPELLER", (!plezyRendererCompat).toString())
 
     externalNativeBuild {
       cmake {

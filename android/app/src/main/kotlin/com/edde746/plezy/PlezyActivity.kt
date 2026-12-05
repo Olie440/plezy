@@ -731,7 +731,8 @@ class PlezyActivity : FlutterActivity() {
       isAndroidTv = isAndroidTv,
       sdkInt = Build.VERSION.SDK_INT,
       supportsVulkan11 = packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan11),
-      is64Bit = Process.is64Bit()
+      is64Bit = Process.is64Bit(),
+      shieldImpeller = BuildConfig.SHIELD_IMPELLER
     )
   }
 
