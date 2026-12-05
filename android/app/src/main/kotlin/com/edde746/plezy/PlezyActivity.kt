@@ -690,6 +690,26 @@ class PlezyActivity : FlutterActivity() {
     return args
   }
 
+  /**
+   * `adb shell setprop debug.plezy.renderer impeller` (or `skia`) forces the renderer from the next
+   * launch, to compare them on one device without a rebuild. Any other value, or none, keeps the
+   * policy's choice. debug.* properties are settable over adb without root and reset on reboot.
+   */
+  private fun debugRendererOverride(): FlutterRenderer? {
+    val value = try {
+      Class.forName("android.os.SystemProperties")
+        .getMethod("get", String::class.java)
+        .invoke(null, "debug.plezy.renderer") as? String
+    } catch (_: Exception) {
+      null
+    }
+    return when (value?.trim()?.lowercase()) {
+      "impeller" -> FlutterRenderer.IMPELLER
+      "skia" -> FlutterRenderer.SKIA
+      else -> null
+    }
+  }
+
   /** FlutterLoader's own default (half of physical RAM), which the manifest meta-data turns off. */
   private fun defaultOldGenHeapSizeMegabytes(): Int {
     val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -699,6 +719,10 @@ class PlezyActivity : FlutterActivity() {
   }
 
   private fun selectFlutterRenderer(): FlutterRenderer {
+    debugRendererOverride()?.let {
+      Log.i(TAG, "Renderer forced by debug.plezy.renderer: ${it.diagnosticName}")
+      return it
+    }
     val isAndroidTv = isAndroidTvDevice()
     val vulkan11 = 0x401000 // FEATURE_VULKAN_HARDWARE_VERSION encodes 1.1.0 as 0x401000
     return FlutterRendererPolicy.select(
