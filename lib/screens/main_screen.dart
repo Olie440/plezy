@@ -11,7 +11,7 @@ export '../navigation/main_screen_scope.dart'
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey, PhysicalKeyboardKey;
 import '../media/library_change_event.dart';
 import '../utils/library_content_notifier.dart';
 import '../utils/watch_state_notifier.dart';
@@ -25,6 +25,7 @@ import '../services/update_service.dart';
 import '../utils/app_logger.dart';
 import '../widgets/auth_error_banner.dart';
 import '../widgets/app_icon.dart';
+import '../widgets/startup_status_view.dart';
 import '../utils/iphone_duo.dart';
 import '../utils/platform_detector.dart';
 import '../utils/snackbar_helper.dart';
@@ -545,6 +546,7 @@ class _MainScreenState extends State<MainScreen>
     super.initState();
     _isOffline = widget.isOfflineMode;
     _offlineUntilConnected = widget.isOfflineMode;
+    _startStartupLoading();
 
     WidgetsBinding.instance.addObserver(this);
     _contentFocusScope.addListener(_syncSidebarFocusWithContent);
@@ -751,19 +753,22 @@ class _MainScreenState extends State<MainScreen>
 
   /// On TV, fetch the first [LibraryBrowsePreload.maxLibraries] visible
   /// libraries' first Browse pages in the background, so picking one from the
-  /// rail shows its grid at once. Waits a few seconds so Home loads first,
-  /// then runs again only when something changes: a server push about a
+  /// rail shows its grid at once. Runs now (the startup loading screen waits
+  /// for it), then again only when something changes: a server push about a
   /// library, a watch-state change, or the hourly safety refresh. Never while
   /// a video plays; a run that was held back goes once playback ends.
   void _scheduleBrowsePreload() {
-    if (!PlatformDetector.isTV()) return;
+    if (!PlatformDetector.isTV()) {
+      _finishStartupLoading();
+      return;
+    }
     _libraryPushSub ??= LibraryContentNotifier().stream.listen(_onLibraryContentPush);
     _watchStateSub ??= WatchStateNotifier().stream.listen(_onWatchStateChanged);
     _browsePreloadRetryTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
       if (_browsePreloadDirty && !_isVideoPlaying && _browsePreloadTimer?.isActive != true) _runBrowsePreload();
     });
     _browsePreloadRefreshTimer ??= Timer.periodic(const Duration(hours: 1), (_) => _requestBrowsePreload());
-    _requestBrowsePreload(delay: const Duration(seconds: 4));
+    _requestBrowsePreload(delay: Duration.zero);
   }
 
   void _requestBrowsePreload({Duration delay = const Duration(seconds: 3)}) {
@@ -825,6 +830,57 @@ class _MainScreenState extends State<MainScreen>
       );
       if (!complete) _browsePreloadDirty = true;
     }
+    _finishStartupLoading();
+  }
+
+  /// TV startup: the splash carries on as a loading screen over the main
+  /// screen until the first browse preload is done, so the libraries open
+  /// instantly from the first press. Capped, so a slow server never holds it.
+  static const _startupLoadingCap = Duration(seconds: 10);
+  bool _startupLoading = false;
+  bool _startupLoadingCovering = false;
+  Timer? _startupLoadingTimer;
+  final _swallowedKeys = <PhysicalKeyboardKey>{};
+
+  void _startStartupLoading() {
+    if (!PlatformDetector.isTV() || widget.isOfflineMode) return;
+    _startupLoading = true;
+    _startupLoadingCovering = true;
+    _startupLoadingTimer = Timer(_startupLoadingCap, _finishStartupLoading);
+    HardwareKeyboard.instance.addHandler(_swallowKeysWhileLoading);
+  }
+
+  void _finishStartupLoading() {
+    if (!_startupLoading) return;
+    _startupLoadingTimer?.cancel();
+    setStateIfMounted(() => _startupLoading = false);
+  }
+
+  /// Presses while the loading screen is up would move focus behind it.
+  /// Swallows them, and the releases of presses it swallowed.
+  bool _swallowKeysWhileLoading(KeyEvent event) {
+    if (event is KeyUpEvent) return _swallowedKeys.remove(event.physicalKey);
+    // Only while the loading screen is what's showing: a profile picker or
+    // player pushed over it must keep working.
+    if (!_startupLoading || !mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+    _swallowedKeys.add(event.physicalKey);
+    return true;
+  }
+
+  Widget _buildStartupLoading(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !_startupLoading,
+      child: AnimatedOpacity(
+        opacity: _startupLoading ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        onEnd: () {
+          if (_startupLoading) return;
+          HardwareKeyboard.instance.removeHandler(_swallowKeysWhileLoading);
+          setStateIfMounted(() => _startupLoadingCovering = false);
+        },
+        child: StartupStatusView(statusMessage: t.common.connectingToServers, serverStatus: StartupStatusView.handoff),
+      ),
+    );
   }
 
   static bool get _isVideoPlaying => VideoPlayerScreenState.activeGlobalKey != null;
@@ -852,6 +908,8 @@ class _MainScreenState extends State<MainScreen>
     }
 
     if (!mounted) return;
+    // Nothing to preload (no server came online): drop the loading screen.
+    if (_browsePreloadTimer == null) _finishStartupLoading();
     _primeContentTabs();
   }
 
@@ -1156,6 +1214,8 @@ class _MainScreenState extends State<MainScreen>
     _browsePreloadRefreshTimer?.cancel();
     _libraryPushSub?.cancel();
     _watchStateSub?.cancel();
+    _startupLoadingTimer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_swallowKeysWhileLoading);
     if (_watchTogether?.navigatorOpener == _navigateToWatchTogetherMedia) _watchTogether?.navigatorOpener = null;
     WidgetsBinding.instance.removeObserver(this);
     _profileRouteObserver?.unsubscribe(this);
@@ -2162,7 +2222,17 @@ class _MainScreenState extends State<MainScreen>
     // covers this route without unmounting it. Every focus self-heal below
     // (offline sidebar refocus, library reload, tab claims) is dropped while
     // covered, and focus returns to where it was when the cover pops (#2915).
-    return CoveredRouteFocusBoundary(child: _buildContent(context, useSideNav));
+    // The startup loading screen sits in a Stack that stays for the screen's
+    // lifetime, so dropping it never remounts the content beneath.
+    return CoveredRouteFocusBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildContent(context, useSideNav),
+          if (_startupLoadingCovering) Positioned.fill(child: _buildStartupLoading(context)),
+        ],
+      ),
+    );
   }
 
   Widget _buildContent(BuildContext context, bool useSideNav) {
