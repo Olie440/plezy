@@ -41,6 +41,8 @@ import 'package:plezy/utils/media_server_http_client.dart';
 import 'package:plezy/utils/library_content_notifier.dart';
 import 'package:plezy/media/library_change_event.dart';
 import 'package:plezy/widgets/hub_section.dart';
+import 'package:plezy/widgets/focusable_filter_chip.dart';
+import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:plezy/widgets/overlay_sheet.dart';
 import 'package:plezy/utils/platform_detector.dart';
 import 'package:provider/provider.dart';
@@ -341,15 +343,35 @@ void main() {
     expect(harness.controller(tester).index, LibraryTabType.browse.index);
   });
 
+  testWidgets('TV drops the tab bar and opens on Browse, chips level with the profile picture', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    final harness = await _Harness.create(
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // A tab chosen before is ignored: TV has no way back to it.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
+      clients: [_HubClient()],
+      libraryOrder: const [_libraryA],
+    );
+    addTearDown(harness.dispose);
+    await harness.pump(tester, settle: false);
+    await pumpRequestFrames(tester);
+
+    expect(harness.controller(tester).index, LibraryTabType.browse.index);
+    expect(find.text(t.libraries.tabs.recommended), findsNothing);
+    expect(find.text(t.libraries.tabs.collections), findsNothing);
+
+    final chip = find.byType(FocusableFilterChip).first;
+    final context = tester.element(chip);
+    expect(tester.getCenter(chip).dy, moreOrLessEquals(SideNavigationRailState.tvChromeCenterY(context)));
+  });
+
   testWidgets('switching through the TV Recommended backdrop keeps sibling tabs mounted', (tester) async {
     TvDetectionService.debugSetAppleTVOverride(true);
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({
-        'selected_library_key': _libraryA.globalKey,
-        // Libraries open on Browse unless a tab was chosen before.
-        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
-      }),
+      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
       clients: [client],
       libraryOrder: const [_libraryA],
     );
@@ -357,10 +379,7 @@ void main() {
     await harness.pump(tester, settle: false);
     await pumpRequestFrames(tester);
     final controller = harness.controller(tester);
-    expect(controller.index, LibraryTabType.recommended.index);
-
-    controller.index = LibraryTabType.browse.index;
-    await pumpRequestFrames(tester);
+    expect(controller.index, LibraryTabType.browse.index);
     final browse = tester.state(find.byType(LibraryBrowseTab));
     final loads = client.pageRequestCount;
     expect(loads, greaterThan(0));

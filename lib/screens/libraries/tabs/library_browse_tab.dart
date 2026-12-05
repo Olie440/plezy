@@ -64,6 +64,7 @@ import '../../../utils/deletion_notifier.dart';
 import '../../../utils/global_key_utils.dart';
 import '../../../utils/watch_state_notifier.dart';
 import '../../../utils/platform_detector.dart';
+import '../../../widgets/side_navigation_rail.dart';
 import '../../../i18n/strings.g.dart';
 import '../../main_screen.dart';
 import '../library_browse_preload.dart';
@@ -575,6 +576,13 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
 
   /// Height of the chips bar — see [optionsChipsBarHeight].
   static const double _chipsBarHeight = optionsChipsBarHeight;
+
+  /// TV has no library tab bar: the chips sit at the top, centred on the
+  /// rail's profile picture.
+  double get _chipsTopInset =>
+      PlatformDetector.isTV() ? SideNavigationRailState.tvChromeCenterY(context) - _chipsBarHeight / 2 : 0;
+
+  double get _chipsHeaderExtent => _chipsBarHeight + _chipsTopInset;
 
   /// Focus the chips bar (for navigating from tab bar to content).
   /// Called by libraries screen when pressing DOWN on tab bar.
@@ -1586,7 +1594,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     );
   }
 
-  double get _contentStartScrollOffset => (_usesMobileBrowseOptions ? 0.0 : _chipsBarHeight) + _effectiveTopPadding;
+  double get _contentStartScrollOffset => (_usesMobileBrowseOptions ? 0.0 : _chipsHeaderExtent) + _effectiveTopPadding;
 
   /// Handle a tap on the letter at [targetIndex] in the alpha bar. The
   /// active [LibraryAlphaBarStrategy] owns the per-backend behaviour and
@@ -1782,7 +1790,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
               SliverPersistentHeader(
                 floating: true,
                 pinned: false,
-                delegate: OptionsChipsBarDelegate(builder: (_) => _buildChipsBar()),
+                delegate: OptionsChipsBarDelegate(height: _chipsHeaderExtent, builder: (_) => _buildChipsBar()),
               ),
             ..._buildContentSlivers(),
           ],
@@ -1953,9 +1961,11 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
           ),
       ],
       onNavigateDown: _navigateToGrid,
-      onNavigateUp: widget.onBack,
+      // Nothing above the chips on TV.
+      onNavigateUp: PlatformDetector.isTV() ? () {} : widget.onBack,
       onNavigateLeftEdge: _navigateToSidebar,
       onBack: widget.onBack,
+      padding: EdgeInsets.fromLTRB(16, _chipsTopInset, 16, 0),
     );
   }
 
@@ -2032,6 +2042,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
   // is purely focus-decoration clearance on desktop. Phone has no D-pad
   // focus ring so no extra clearance is needed.
   static const double _gridTopPadding = 6.0;
+  static const double _gridTopPaddingTv = 14.0;
   static const double _gridTopPaddingPhone = 0.0;
 
   /// Width of the alpha jump bar widget
@@ -2104,7 +2115,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final fullCardLayout = PlatformDetector.isTV() && svc.read(SettingsService.tvFullCardLayout);
     final itemCount = totalSize;
     final isPhone = _isPhone(context);
-    final topPadding = isPhone ? _gridTopPaddingPhone : _gridTopPadding;
+    final topPadding = isPhone ? _gridTopPaddingPhone : (PlatformDetector.isTV() ? _gridTopPaddingTv : _gridTopPadding);
     _effectiveTopPadding = topPadding;
     final rightPadding = _shouldShowAlphaJumpBar && !isPhone ? _alphaJumpBarLaneWidth + _alphaJumpBarFocusGap : 8.0;
 

@@ -84,6 +84,9 @@ class OptionsChipsBar extends StatelessWidget {
   /// Invoked on BACK from any chip.
   final VoidCallback? onBack;
 
+  /// Space around the chip row.
+  final EdgeInsetsGeometry padding;
+
   const OptionsChipsBar({
     super.key,
     required this.chips,
@@ -91,13 +94,14 @@ class OptionsChipsBar extends StatelessWidget {
     this.onNavigateUp,
     this.onNavigateLeftEdge,
     this.onBack,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16),
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: padding,
       alignment: .centerLeft,
       child: Row(
         mainAxisSize: .min,

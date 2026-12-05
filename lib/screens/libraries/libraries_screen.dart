@@ -21,6 +21,7 @@ import '../../services/settings_service.dart';
 import '../../widgets/settings_builder.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/platform_detector.dart';
+import '../../navigation/main_screen_scope.dart';
 import '../../utils/content_utils.dart';
 import '../../widgets/app_menu.dart';
 import '../../widgets/desktop_app_bar.dart';
@@ -141,6 +142,19 @@ class _LibrariesScreenState extends State<LibrariesScreen>
     initTabNavigation();
 
     _scheduleInitializeWithLibraries();
+  }
+
+  /// TV drops the tab bar: libraries open straight onto Browse, whose filter
+  /// chips take the bar's place level with the rail's profile picture.
+  bool get _hidesTabBar => PlatformDetector.isTV();
+
+  /// Back from a tab: the tab bar, or the side rail while it is hidden.
+  void _onTabBack() {
+    if (_hidesTabBar) {
+      MainScreenFocusScope.focusSidebarOf(context);
+    } else {
+      focusTabBar();
+    }
   }
 
   /// Run [_initializeWithLibraries] after the current frame, at most once per
@@ -460,7 +474,7 @@ class _LibrariesScreenState extends State<LibrariesScreen>
         isActive: isActive,
         suppressAutoFocus: suppressAutoFocus,
         onDataLoaded: () => _handleTabDataLoaded(tabIndex),
-        onBack: focusTabBar,
+        onBack: _onTabBack,
         onResetScroll: _resetOuterScroll,
         onFiltersActiveChanged: _handleBrowseFiltersActiveChanged,
       ),
@@ -505,6 +519,7 @@ class _LibrariesScreenState extends State<LibrariesScreen>
 
   /// The tab a library opens on: the one last picked for it, else Browse.
   LibraryTabType _preferredTab(StorageService storage, String libraryGlobalKey) {
+    if (_hidesTabBar) return LibraryTabType.browse;
     final savedTabName = storage.getLibraryTab(libraryGlobalKey);
     return LibraryTabType.values.where((t) => t.name == savedTabName).firstOrNull ?? LibraryTabType.browse;
   }
@@ -1012,7 +1027,7 @@ class _LibrariesScreenState extends State<LibrariesScreen>
               controller: _outerScrollController,
               floatHeaderSlivers: true,
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
-                if (!useTvRecommendedBackdrop)
+                if (!useTvRecommendedBackdrop && !_hidesTabBar)
                   SliverOverlapAbsorber(
                     handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
                     sliver: appBar(floating: true),
