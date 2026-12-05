@@ -34,6 +34,7 @@ import '../utils/video_player_navigation.dart';
 import '../mixins/mounted_set_state_mixin.dart';
 import '../mixins/refreshable.dart';
 import '../widgets/overlay_sheet.dart';
+import '../widgets/pane_cross_fade.dart';
 import '../mixins/tab_visibility_aware.dart';
 import '../navigation/navigation_tabs.dart';
 import '../navigation/profile_navigation_scope.dart';
@@ -56,6 +57,7 @@ import '../widgets/tv_virtual_keyboard.dart';
 import '../services/api_cache.dart';
 import '../services/multi_server_manager.dart';
 import '../services/offline_watch_sync_service.dart';
+import '../services/device_performance.dart';
 import '../services/settings_service.dart';
 import '../providers/offline_mode_provider.dart';
 import '../services/companion_remote/companion_remote_host_controller.dart';
@@ -1362,20 +1364,31 @@ class _MainScreenState extends State<MainScreen>
   /// IndexedStack that disables tickers for offscreen children to prevent
   /// animation controllers on non-visible tabs from scheduling frames.
   Widget _buildTickerAwareStack() {
-    return Column(
-      children: [
-        const AuthErrorBanner(),
-        Expanded(
-          child: IndexedStack(
-            index: _currentIndex,
-            clipBehavior: Clip.none,
-            children: [
-              for (var i = 0; i < _screens.length; i++) TickerMode(enabled: i == _currentIndex, child: _screens[i]),
-            ],
+    return PaneCrossFade(
+      key: _paneCrossFadeKey,
+      child: Column(
+        children: [
+          const AuthErrorBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: _currentIndex,
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < _screens.length; i++) TickerMode(enabled: i == _currentIndex, child: _screens[i]),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
+  }
+
+  final _paneCrossFadeKey = GlobalKey<PaneCrossFadeState>();
+
+  /// TV pane switches cross-fade (see [PaneCrossFade]); weak devices skip it.
+  void _beginPaneCrossFade() {
+    if (!PlatformDetector.isTV() || DevicePerformance.isReduced) return;
+    _paneCrossFadeKey.currentState?.begin();
   }
 
   List<Widget> _buildScreens(bool offline) {
@@ -1934,9 +1947,10 @@ class _MainScreenState extends State<MainScreen>
     _fullRefreshContentTabs();
   }
 
-  void _selectTab(NavigationTabId tab, {bool focusSearchInput = true}) {
+  void _selectTab(NavigationTabId tab, {bool focusSearchInput = true, bool crossFade = true}) {
     // Guard: ignore if tab isn't available in current mode
     if (!_getVisibleTabs(_isOffline).any((t) => t.id == tab)) return;
+    if (crossFade && tab != _currentTab) _beginPaneCrossFade();
 
     final previousTab = _currentTab;
     final wasMounted = _mountedTabs.contains(tab);
@@ -2007,8 +2021,11 @@ class _MainScreenState extends State<MainScreen>
   void _selectLibrary(String libraryGlobalKey) {
     if (!_getVisibleTabs(_isOffline).any((tab) => tab.id == NavigationTabId.libraries)) return;
 
+    if (_currentTab != NavigationTabId.libraries || _selectedLibraryGlobalKey != libraryGlobalKey) {
+      _beginPaneCrossFade();
+    }
     _selectedLibraryGlobalKey = libraryGlobalKey;
-    _selectTab(NavigationTabId.libraries);
+    _selectTab(NavigationTabId.libraries, crossFade: false);
     // A first visit promotes LibrariesScreen in _selectTab. Wait for its State
     // before applying the requested library and focus; neither action may drop.
     WidgetsBinding.instance.addPostFrameCallback((_) {
