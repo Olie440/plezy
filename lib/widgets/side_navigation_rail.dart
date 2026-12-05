@@ -481,8 +481,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// apart rather than 52), and every destination stays in the strip.
   static const double tvCollapsedItemHeight = 32.0;
 
-  /// Open TV rows: 40 tall, 44 apart (desktop rows stay 48).
-  static const double tvExpandedItemHeight = 40.0;
+  /// Open TV rows: 36 tall, 40 apart (desktop rows stay 48).
+  static const double tvExpandedItemHeight = 36.0;
 
   double get _itemExpandedHeight => _tvLayout ? tvExpandedItemHeight : 48;
   static const Duration _collapseDelay = Duration(milliseconds: 150);
@@ -1330,8 +1330,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// Open TV row pitch: its expanded height plus the list gap.
   static const double _tvOpenRowExtent = tvExpandedItemHeight + _itemGap;
 
-  /// Height of the TV Settings footer's slot (its row, gap and edge inset).
-  double _tvFooterExtent(BuildContext context) => _tvOpenRowExtent + _getBottomPadding(context);
+  /// Height of the TV Settings footer's slot: its closed row (as tall as the
+  /// profile's, and taller than an open row), the gap above it and the edge
+  /// inset.
+  double _tvFooterExtent(BuildContext context) =>
+      NavigationRailItem.collapsedItemHeight + _itemGap + _getBottomPadding(context);
 
   /// TV: the destination list over the Settings footer, which mirrors the
   /// pinned profile header and moves on its own, never riding along under the

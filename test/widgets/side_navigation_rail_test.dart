@@ -1078,7 +1078,7 @@ void main() {
       Future<void> pumpShortTvRail(WidgetTester tester, {required bool focused, bool settle = true}) async {
         await TvDetectionService.getInstance();
         TvDetectionService.setForceTVSync(true);
-        // Seven open rows (308) overflow the room left above the footer.
+        // Seven open rows (280) overflow the room left above the footer.
         await _pumpBasicRail(tester, libraries: tvLibraries, isSidebarFocused: focused, height: 300, settle: settle);
       }
 
