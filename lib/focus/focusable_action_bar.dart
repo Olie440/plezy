@@ -77,6 +77,10 @@ class FocusableActionBar extends StatefulWidget {
 
   final double spacing;
 
+  /// Whether buttons without focus dim to 60% in keyboard mode. Off for
+  /// solid buttons over artwork, which the dim would turn see-through.
+  final bool dimUnfocused;
+
   const FocusableActionBar({
     super.key,
     required this.actions,
@@ -87,6 +91,7 @@ class FocusableActionBar extends StatefulWidget {
     this.onBack,
     this.onFocusChange,
     this.spacing = 0,
+    this.dimUnfocused = true,
   });
 
   @override
@@ -296,7 +301,11 @@ class FocusableActionBarState extends State<FocusableActionBar> {
     // switch on the tiled GPUs low-end TVs use, and these bars sit on screen
     // permanently. Per-button dims (below) take over only while the row holds
     // focus; mid-transition the two multiply, which stays visually seamless.
-    return AnimatedOpacity(opacity: isKeyboard && !_hasAnyFocus ? 0.6 : 1.0, duration: duration, child: row);
+    return AnimatedOpacity(
+      opacity: widget.dimUnfocused && isKeyboard && !_hasAnyFocus ? 0.6 : 1.0,
+      duration: duration,
+      child: row,
+    );
   }
 
   double _gapBefore(int index) => widget.actions[index].spacingBefore ?? widget.spacing;
@@ -306,7 +315,7 @@ class FocusableActionBarState extends State<FocusableActionBar> {
     final enabled = action.onPressed != null;
     final isFocused = _focusStates[index];
     final showFocus = isFocused && isKeyboard;
-    final opacity = isKeyboard && _hasAnyFocus && !isFocused ? 0.6 : 1.0;
+    final opacity = widget.dimUnfocused && isKeyboard && _hasAnyFocus && !isFocused ? 0.6 : 1.0;
     final buildState = FocusableActionBuildState(showFocus: showFocus, animationDuration: duration);
     final customChild = action.builder?.call(context, buildState);
 

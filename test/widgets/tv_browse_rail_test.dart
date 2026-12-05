@@ -833,6 +833,66 @@ void main() {
     expect(find.byType(CompositedTransformFollower), findsOneWidget);
   });
 
+  testWidgets('leadingInset moves the cards in and widens the left clip to match', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPhysicalSize();
+    });
+
+    final serverManager = MultiServerManager();
+    final movie = testMediaItem(id: 'movie_1', backend: MediaBackend.plex, kind: MediaKind.movie, title: 'Movie 1');
+    final hub = MediaHub(id: 'movies', title: 'Movies', type: 'movie', items: [movie], size: 1);
+
+    Future<({double cardLeft, double clipLeft})> pumpWithInset(double leadingInset) async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<MultiServerProvider>(
+          create: (_) => testMultiServerProvider(serverManager),
+          child: InputModeTracker(
+            child: MaterialApp(
+              theme: monoTheme(MonoPalette.dark),
+              home: Scaffold(
+                body: SizedBox(
+                  width: 1280,
+                  height: 720,
+                  child: TvBrowseRail(
+                    // A fresh rail per inset, not an update of the last one.
+                    key: ValueKey(leadingInset),
+                    focusMemory: focusMemory,
+                    hubs: [hub],
+                    leadingInset: leadingInset,
+                    iconForHub: (_, _) => Icons.movie_rounded,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final clip = tester
+          .widgetList<ClipRect>(
+            find.ancestor(of: find.byKey(const ValueKey('tv_browse_rail_vertical')), matching: find.byType(ClipRect)),
+          )
+          .singleWhere((widget) => widget.clipper != null);
+      final clipRect = clip.clipper!.getClip(tester.getSize(find.byWidget(clip)));
+      return (cardLeft: tester.getTopLeft(find.text('Movie 1')).dx, clipLeft: clipRect.left);
+    }
+
+    final scale = TvBrowseRailLayout.scaleForSize(const Size(1280, 720));
+    final baseInset = TvBrowseRailLayout.horizontalInsetForScale(scale);
+    final plain = await pumpWithInset(0);
+    final inset = await pumpWithInset(30);
+
+    expect(inset.cardLeft - plain.cardLeft, closeTo(30, 0.001));
+    // Cards scrolled past the inset stay visible out to the rail's left edge.
+    expect(plain.clipLeft, closeTo(-baseInset, 0.001));
+    expect(inset.clipLeft, closeTo(-(baseInset + 30), 0.001));
+  });
+
   testWidgets('glow stays hidden while the rail animates an UP hub move, returns after settling', (tester) async {
     await SettingsService.instanceOrNull!.write(SettingsService.tvFullCardLayout, true);
 

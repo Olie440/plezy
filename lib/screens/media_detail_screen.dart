@@ -401,6 +401,9 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   // only the foreground info panel, never the whole screen with its rail
   // (same isolation pattern as DiscoverScreen._spotlightItem).
   final ValueNotifier<MediaItem?> _tvDetailFocusedEpisode = ValueNotifier(null);
+
+  /// Ties the TV track status to the action row, which follows the summary.
+  final LayerLink _tvDetailActionRowLink = LayerLink();
   bool _tvDetailActionRowHasFocus = false;
 
   // Full item snapshots are reusable across preference changes; resolved
@@ -3756,6 +3759,9 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     return content;
   }
 
+  /// Extra inset around the TV detail page, beyond the standard one.
+  static const double _tvDetailExtraInset = 8;
+
   Widget _buildTvDetailScreen(
     BuildContext context,
     MediaItem metadata,
@@ -3768,8 +3774,8 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     }
     final hideSpoilers = SettingsService.instance.read(SettingsService.hideSpoilers);
     final detailScale = TvLayoutConstants.scaleForSize(size);
-    final spotlightTop = (size.height * 0.08).clamp(56.0 * detailScale, 110.0 * detailScale).toDouble();
-    final rawRailHeight = _estimateTvDetailRailHeight(size, detailHubs);
+    const extraInset = _tvDetailExtraInset;
+    final rawRailHeight = _estimateTvDetailRailHeight(Size(size.width - extraInset, size.height), detailHubs);
     if (!_tvDetailRevealed && _isTvDetailReadyToReveal(metadata)) {
       _scheduleTvDetailReveal(rawRailHeight, focusPrimaryAction: metadata.isMovie);
     }
@@ -3777,7 +3783,9 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     final railHeight = stableRailHeight == null || rawRailHeight > stableRailHeight ? rawRailHeight : stableRailHeight;
     final railTopPadding = 12 * detailScale;
     final foregroundBottom = (railHeight - railTopPadding) + (_tvDetailActionRailGap * detailScale);
-    final spotlightLeft = (24 * detailScale).clamp(18.0, 40.0).toDouble();
+    final spotlightLeft = (24 * detailScale).clamp(18.0, 40.0).toDouble() + extraInset;
+    // The same margin at the top as at the sides.
+    final spotlightTop = spotlightLeft;
     // See _tvDetailRouteSettled. The children stay in place (only their
     // content is withheld) so the Stack keeps its elements across the swap.
     final buildHiddenContent = _tvDetailRevealed || _tvDetailRouteSettled;
@@ -3801,37 +3809,34 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
         // The action row's track status sits at the screen's right edge,
         // bottom-aligned with the row and outside the hero's 60% text column,
         // so it reads as a note about the row rather than a sixth button
-        // (#2217).
+        // (#2217). The row follows the summary, so the status follows the
+        // row: laid out at the region's foot, painted level with the row.
         Positioned(
           left: size.width * 0.60 + spotlightLeft,
           right: spotlightLeft,
           bottom: foregroundBottom,
           height: _tvDetailActionSize * detailScale,
-          child: ValueListenableBuilder<MediaItem?>(
-            valueListenable: _tvDetailFocusedEpisode,
-            builder: (context, _, _) => Align(
-              alignment: .bottomRight,
-              child: _buildPlaybackTracksStatus(
-                context,
-                metadata,
-                isTv: true,
-                tvScale: detailScale,
-                maxWidth: size.width * 0.40 - spotlightLeft * 2,
+          child: CompositedTransformFollower(
+            link: _tvDetailActionRowLink,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.bottomLeft,
+            followerAnchor: Alignment.bottomLeft,
+            // The row starts at spotlightLeft; the status at 60% past it.
+            offset: Offset(size.width * 0.60, 0),
+            child: ValueListenableBuilder<MediaItem?>(
+              valueListenable: _tvDetailFocusedEpisode,
+              builder: (context, _, _) => Align(
+                alignment: .bottomRight,
+                child: _buildPlaybackTracksStatus(
+                  context,
+                  metadata,
+                  isTv: true,
+                  tvScale: detailScale,
+                  maxWidth: size.width * 0.40 - spotlightLeft * 2,
+                ),
               ),
             ),
           ),
-        ),
-        Positioned(
-          top: 0,
-          left: 0,
-          child: DesktopAppBarHelper.buildAdjustedLeading(
-            AppBarBackButton(
-              style: BackButtonStyle.circular,
-              onPressed: _popMediaDetail,
-              focusNode: _backButtonFocusNode,
-            ),
-            context: context,
-          )!,
         ),
         if (buildHiddenContent && detailHubs.isNotEmpty)
           Positioned(
@@ -3841,6 +3846,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
             child: TvBrowseRail(
               key: _tvDetailRailKey,
               hubs: detailHubs,
+              leadingInset: extraInset,
               focusMemory: _hubFocusMemory,
               iconForHub: _getTvDetailHubIcon,
               onFocusedHubItemChanged: _handleTvDetailFocusedRailItemChanged,
@@ -3906,23 +3912,25 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     // (usually truncated) rail card (#2217).
     final episodeTitle = _tvDetailFocusedEpisode.value?.title;
     final foregroundColor = _tvDetailForegroundColor(context);
-    final mutedForegroundColor = foregroundColor.withValues(alpha: 0.78);
+    // The home spotlight's summary colour: plain white on dark themes.
+    final summaryColor = theme.brightness == Brightness.dark ? Colors.white : foregroundColor;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxHeight <= 0 || constraints.maxWidth <= 0) return const SizedBox.shrink();
 
         final availableHeight = constraints.maxHeight.isFinite ? constraints.maxHeight : 264.0;
-        final desiredLogoHeight = 220 * scale;
+        // The home spotlight's compact logo slot.
+        final desiredLogoHeight = TvLayoutConstants.compactHeroLogoHeight * scale;
         final minLogoHeight = 60 * scale;
-        final desiredLogoWidth = 790 * scale;
+        final desiredLogoWidth = TvLayoutConstants.compactHeroLogoWidth * scale;
         final episodeTitleLineHeight = 30 * scale;
         final episodeTitleGap = 4 * scale;
         final metadataLineHeight = 22 * scale;
-        final logoMetadataGap = 14 * scale;
+        final logoMetadataGap = 10 * scale;
         final summaryGap = 10 * scale;
-        final summaryFontSize = availableHeight < 260 * scale ? 16.2 * scale : 18 * scale;
-        final summaryLineHeight = summaryFontSize * 1.35;
+        final summaryFontSize = 16 * scale;
+        final summaryLineHeight = summaryFontSize * 1.34;
         final actionHeight = _tvDetailActionSize * scale;
         final actionGap = 16 * scale;
         final hasDescription = description != null && description.isNotEmpty;
@@ -3952,14 +3960,6 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
         }
 
         final showLogo = logoHeight > 0;
-        final descriptionHeight = summaryMaxLines > 0 ? summaryGap + (summaryLineHeight * summaryMaxLines) : 0.0;
-        final contentHeight =
-            (showLogo ? logoHeight + logoMetadataGap : 0) +
-            episodeTitleBlockHeight +
-            metadataLineHeight +
-            descriptionHeight +
-            actionGap +
-            actionHeight;
         final logoWidth = desiredLogoWidth < constraints.maxWidth ? desiredLogoWidth : constraints.maxWidth;
 
         void openDetails() => _openTvDetailsSheet(context, metadata, hideSpoilers: hideSpoilers);
@@ -3968,11 +3968,11 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
           child: SizedBox(
             height: availableHeight,
             child: Align(
-              alignment: .bottomLeft,
+              alignment: .topLeft,
+              // The info pins to the top and the action row follows it.
               child: SizedBox(
-                height: contentHeight <= availableHeight ? contentHeight : availableHeight,
+                height: availableHeight,
                 child: Column(
-                  mainAxisSize: .min,
                   crossAxisAlignment: .start,
                   children: [
                     Semantics(
@@ -3998,11 +3998,13 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
                                 width: logoWidth,
                                 height: logoHeight,
                                 availableWidth: constraints.maxWidth,
+                                // Anchored to the top margin.
+                                alignment: Alignment.topLeft,
                                 titleBuilder: (context, title) => _buildDetailTitle(
                                   context,
                                   title,
-                                  fontSize: 56 * scale,
-                                  fontWeight: .w800,
+                                  fontSize: 36 * scale,
+                                  fontWeight: .w700,
                                   shadowBlur: 12,
                                 ),
                               ),
@@ -4016,7 +4018,8 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
                             FocusableWrapper(
                               focusNode: _tvDetailInfoFocusNode,
                               onSelect: openDetails,
-                              onNavigateUp: _backButtonFocusNode.requestFocus,
+                              // Nothing above the hero on TV.
+                              onNavigateUp: () {},
                               onNavigateDown: _focusTvDetailActionRow,
                               onBack: _popMediaDetailIfBackNotSuppressed,
                               useBackgroundFocus: true,
@@ -4061,16 +4064,17 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
                                     ),
                                     if (hasDescription && summaryMaxLines > 0) ...[
                                       SizedBox(height: summaryGap),
-                                      SizedBox(
-                                        height: summaryLineHeight * summaryMaxLines,
+                                      // Only the lines it uses: the buttons follow it.
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(maxHeight: summaryLineHeight * summaryMaxLines),
                                         child: Text(
                                           description,
                                           maxLines: summaryMaxLines,
                                           overflow: .ellipsis,
                                           style: theme.textTheme.bodyLarge?.copyWith(
-                                            color: mutedForegroundColor,
+                                            color: summaryColor,
                                             fontSize: summaryFontSize,
-                                            height: 1.35,
+                                            height: 1.34,
                                           ),
                                         ),
                                       ),
@@ -4084,7 +4088,10 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
                       ),
                     ),
                     SizedBox(height: actionGap),
-                    SizedBox(height: actionHeight, child: _buildActionButtons(metadata)),
+                    CompositedTransformTarget(
+                      link: _tvDetailActionRowLink,
+                      child: SizedBox(height: actionHeight, child: _buildActionButtons(metadata)),
+                    ),
                   ],
                 ),
               ),
@@ -4259,7 +4266,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   Widget _buildTvDetailMetadataLine(BuildContext context, MediaItem metadata, double scale) {
     final textStyle = TextStyle(
       color: _tvDetailForegroundColor(context),
-      fontSize: 18 * scale,
+      fontSize: 16 * scale,
       fontWeight: .w700,
       letterSpacing: 0.1,
     );

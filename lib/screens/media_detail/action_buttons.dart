@@ -122,8 +122,11 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
     // overlay from dimming the background color we set.
     final focusBg = colorScheme.inverseSurface;
     final focusFg = colorScheme.onInverseSurface;
-    final tonalBg = colorScheme.secondaryContainer;
-    final idleBg = isTv ? tonalBg.withValues(alpha: 0.38) : tonalBg;
+    // TV: solid grey even unfocused, so the row reads as buttons over the
+    // artwork — the text colour at 26% over the surface, flattened opaque.
+    final idleBg = isTv
+        ? Color.alphaBlend(colorScheme.onSurface.withValues(alpha: 0.26), colorScheme.surface)
+        : colorScheme.secondaryContainer;
     final tonalFg = colorScheme.onSecondaryContainer;
     final noOverlay = WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.focused)) return Colors.transparent;
@@ -414,6 +417,8 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
         actions: actions,
         spacing: gap,
         onFocusChange: isTv ? _setTvDetailActionRowFocus : null,
+        // TV buttons are solid; dimming would let the artwork through.
+        dimUnfocused: !isTv,
         onNavigateUp: _focusAboveActionRow,
         onNavigateDown: _focusBelowActionRow,
       );

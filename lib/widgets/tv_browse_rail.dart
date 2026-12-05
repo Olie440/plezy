@@ -402,6 +402,10 @@ class TvBrowseRail extends StatefulWidget {
   /// itself, so sidebar flips never rebuild the rail — only the bleed layer.
   final double? backgroundBleedLeft;
 
+  /// Extra space before the first card, on top of the standard inset. Cards
+  /// that scroll past it stay visible out to the rail's left edge.
+  final double leadingInset;
+
   const TvBrowseRail({
     super.key,
     required this.hubs,
@@ -432,6 +436,7 @@ class TvBrowseRail extends StatefulWidget {
     this.widePosterScaleForHub,
     this.showTitleImpliedForHub,
     this.backgroundBleedLeft,
+    this.leadingInset = 0,
   });
 
   @override
@@ -1227,7 +1232,8 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
 
   double _scale(BuildContext context) => TvBrowseRailLayout.scaleForSize(MediaQuery.sizeOf(context));
 
-  double _horizontalInset(BuildContext context) => TvBrowseRailLayout.horizontalInsetForScale(_scale(context));
+  double _horizontalInset(BuildContext context) =>
+      TvBrowseRailLayout.horizontalInsetForScale(_scale(context)) + widget.leadingInset;
 
   @override
   Widget build(BuildContext context) {

@@ -48,6 +48,7 @@ import 'package:plezy/utils/watch_state_notifier.dart';
 import 'package:plezy/utils/deletion_notifier.dart';
 import 'package:plezy/utils/library_content_notifier.dart';
 import 'package:plezy/utils/video_player_navigation.dart';
+import 'package:plezy/widgets/app_bar_back_button.dart';
 import 'package:plezy/widgets/collapsible_text.dart';
 import 'package:plezy/widgets/cycling_media_backdrop.dart';
 import 'package:plezy/widgets/episode_card.dart';
@@ -107,7 +108,7 @@ void main() {
     await tester.pump();
 
     final titleText = tester.widget<Text>(find.text(title));
-    final baseFontSize = 56 * TvLayoutConstants.scaleForSize(const Size(800, 480));
+    final baseFontSize = 36 * TvLayoutConstants.scaleForSize(const Size(800, 480));
     expect(titleText.style?.fontSize, isNotNull);
     expect(titleText.style!.fontSize!, lessThan(baseFontSize));
   });
@@ -749,7 +750,53 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     final summaryText = tester.widget<Text>(find.text(summary));
-    expect(summaryText.style?.color, theme.colorScheme.onSurface.withValues(alpha: 0.78));
+    expect(summaryText.style?.color, theme.colorScheme.onSurface);
+  });
+
+  testWidgets('TV detail hero sits on one margin with no back button, Play right under the summary', (tester) async {
+    await SettingsService.getInstance();
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const summary = 'A one-line summary.';
+    final movie = testMediaItem(
+      id: 'movie_1',
+      backend: MediaBackend.jellyfin,
+      kind: MediaKind.movie,
+      title: 'Margin Movie',
+      summary: summary,
+    );
+
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          theme: monoTheme(MonoPalette.dark),
+          home: withProfileNavigationScope(child: MediaDetailScreen(metadata: movie)),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Remote Back closes the page; TV shows no back arrow.
+    expect(find.byType(AppBarBackButton), findsNothing);
+
+    // The hero starts as far from the top as from the left edge.
+    final scale = TvLayoutConstants.scaleForSize(const Size(1280, 720));
+    final margin = (24 * scale).clamp(18.0, 40.0) + 8;
+    final hero = tester.getRect(find.bySemanticsIdentifier('tv_detail_information'));
+    expect(hero.left, closeTo(margin, 0.5));
+    expect(hero.top, closeTo(margin, 0.5));
+
+    // The home spotlight's summary: plain white, and only as tall as its
+    // text, so the buttons sit right under it.
+    expect(tester.widget<Text>(find.text(summary)).style?.color, Colors.white);
+    final summaryBottom = tester.getRect(find.text(summary)).bottom;
+    final actionsTop = tester.getRect(find.byType(FocusableActionBar)).top;
+    expect(actionsTop - summaryBottom, closeTo(16 * scale, 0.5));
   });
 
   testWidgets('TV detail shows every season tab and prefetches adjacent first page', (tester) async {
@@ -1388,7 +1435,8 @@ void main() {
     // hero's own ink rather than the muted chip colour.
     final bar = tester.getRect(find.byType(FocusableActionBar));
     final statusRect = tester.getRect(status);
-    expect(statusRect.right, closeTo(1920 - 24, 1)); // spotlightLeft at this scale
+    // The page margin at this scale: the standard 24 plus the extra 8.
+    expect(statusRect.right, closeTo(1920 - 24 - 8, 1));
     expect(statusRect.left, greaterThan(1920 * 0.60));
     expect(statusRect.bottom, closeTo(bar.bottom, 1));
     expect(statusRect.center.dy, greaterThan(bar.center.dy));

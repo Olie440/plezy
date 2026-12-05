@@ -166,4 +166,51 @@ void main() {
     expect(focusedNode!.hasFocus, isTrue);
     expect(rowFocusChanges, [true], reason: 'a positionally surviving action must not report a row-focus loss');
   });
+
+  group('dimUnfocused', () {
+    Future<void> pumpKeyboardBar(WidgetTester tester, {required bool dimUnfocused}) async {
+      await tester.pumpWidget(
+        InputModeTracker(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: FocusableActionBar(
+                  dimUnfocused: dimUnfocused,
+                  actions: [
+                    FocusableAction(icon: Symbols.play_arrow_rounded, debugLabel: 'play', onPressed: () {}),
+                    FocusableAction(icon: Symbols.shuffle_rounded, debugLabel: 'shuffle', onPressed: () {}),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // A key press puts the tracker in D-pad mode, where the dims apply.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+
+    List<double> opacities(WidgetTester tester) => tester
+        .widgetList<AnimatedOpacity>(
+          find.descendant(of: find.byType(FocusableActionBar), matching: find.byType(AnimatedOpacity)),
+        )
+        .map((widget) => widget.opacity)
+        .toList();
+
+    testWidgets('by default a row without focus dims', (tester) async {
+      await pumpKeyboardBar(tester, dimUnfocused: true);
+
+      expect(opacities(tester), contains(0.6));
+    });
+
+    testWidgets('off, every button stays opaque with or without the row focused', (tester) async {
+      await pumpKeyboardBar(tester, dimUnfocused: false);
+      expect(opacities(tester), everyElement(1.0));
+
+      barState(tester).getFocusNode(0)!.requestFocus();
+      await tester.pumpAndSettle();
+      expect(opacities(tester), everyElement(1.0));
+    });
+  });
 }
