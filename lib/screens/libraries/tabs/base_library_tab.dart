@@ -111,6 +111,9 @@ abstract class BaseLibraryTabState<T, W extends BaseLibraryTab<T>> extends State
   /// and the next activation retries.
   int? _inFlightLibraryContentEpoch;
 
+  /// The library changed while this tab was off screen: load it when shown.
+  bool _reloadWhenShown = false;
+
   // Focus management
   bool _hasLoadedData = false;
   @protected
@@ -245,11 +248,22 @@ abstract class BaseLibraryTabState<T, W extends BaseLibraryTab<T>> extends State
       _items = [];
       _isLoading = true;
       _errorMessage = null;
-      loadItems();
+      // A kept-alive tab that is not on screen waits until it is shown, so a
+      // library switch only fetches and builds the tab it opens on.
+      if (widget.isActive) {
+        _reloadWhenShown = false;
+        loadItems();
+      } else {
+        _reloadWhenShown = true;
+      }
     } else if (widget.isActive && !oldWidget.isActive) {
-      // Became the visible tab again: consume push-marked staleness (#1646).
-      // The library-changed branch above already reloads unconditionally.
-      refreshIfLibraryContentStale();
+      if (_reloadWhenShown) {
+        _reloadWhenShown = false;
+        loadItems();
+      } else {
+        // Became the visible tab again: consume push-marked staleness (#1646).
+        refreshIfLibraryContentStale();
+      }
     }
 
     // Check if we should focus (became active after data loaded)

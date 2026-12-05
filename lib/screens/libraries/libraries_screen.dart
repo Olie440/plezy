@@ -503,6 +503,23 @@ class _LibrariesScreenState extends State<LibrariesScreen>
     _loadLibraryContent(libraryGlobalKey);
   }
 
+  /// The tab a library opens on: the one last picked for it, else Browse.
+  LibraryTabType _preferredTab(StorageService storage, String libraryGlobalKey) {
+    final savedTabName = storage.getLibraryTab(libraryGlobalKey);
+    return LibraryTabType.values.where((t) => t.name == savedTabName).firstOrNull ?? LibraryTabType.browse;
+  }
+
+  /// Switch to [type] if the library shows it, without the focus move or save
+  /// a user's tab pick triggers.
+  void _selectTabSilently(LibraryTabType type) {
+    final index = _visibleTabs.indexOf(type);
+    if (index < 0 || index == tabController.index) return;
+    _isRestoringTab = true;
+    // Zero duration: an instant switch with no animation to race.
+    tabController.animateTo(index, duration: Duration.zero);
+    _isRestoringTab = false;
+  }
+
   Future<void> _loadLibraryContent(String libraryGlobalKey) async {
     final librariesProvider = context.read<LibrariesProvider>();
     final allLibraries = librariesProvider.libraries;
@@ -517,6 +534,12 @@ class _LibrariesScreenState extends State<LibrariesScreen>
     // Update visible tabs and state in the same synchronous block so no
     // intermediate rebuild can see a mismatched controller/key pair.
     _updateVisibleTabs(visibleLibraryTabs(selectedLibrary));
+    // Pick the library's tab before its first frame, so the tab it is not
+    // opening on never builds and loads first. Storage is ready long before a
+    // library can be picked; the async restore below covers the rare case
+    // where it is not.
+    final readyStorage = StorageService.readyInstance;
+    if (readyStorage != null) _selectTabSilently(_preferredTab(readyStorage, libraryGlobalKey));
 
     _updateState(() {
       _selectedLibraryGlobalKey = libraryGlobalKey;
@@ -541,18 +564,8 @@ class _LibrariesScreenState extends State<LibrariesScreen>
     await storage.saveSelectedLibraryKey(libraryGlobalKey);
     if (!mounted || _selectedLibraryGlobalKey != libraryGlobalKey) return;
 
-    // Restore saved tab by name
-    final savedTabName = storage.getLibraryTab(libraryGlobalKey);
-    final savedType = LibraryTabType.values.where((t) => t.name == savedTabName).firstOrNull;
-    final targetTabIndex = savedType != null ? _visibleTabs.indexOf(savedType) : -1;
-    if (targetTabIndex >= 0 && targetTabIndex != tabController.index) {
-      // Set flag to prevent _onTabChanged from triggering focus
-      _isRestoringTab = true;
-      // Use animateTo with zero duration for instant switch without animation race conditions
-      tabController.animateTo(targetTabIndex, duration: Duration.zero);
-      // Clear flag synchronously - animateTo with zero duration completes immediately
-      _isRestoringTab = false;
-    }
+    // Normally a no-op: the tab was already picked above.
+    _selectTabSilently(_preferredTab(storage, libraryGlobalKey));
 
     // Focus is handled by onDataLoaded callbacks from each tab.
     // However, on first load the tab might finish loading before the tab index

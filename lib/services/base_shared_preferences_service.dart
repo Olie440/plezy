@@ -37,6 +37,10 @@ abstract class BaseSharedPreferencesService {
   /// - One-time migration from the legacy SharedPreferences API to the
   ///   SharedPreferencesAsync-backed cache (idempotent across launches)
   /// - Calling onInit() hook for subclass-specific setup
+  /// The instance of [T] if [initializeInstance] has already completed for it, else null: for
+  /// reads that must happen synchronously, such as before a frame, once startup is done.
+  static T? readyInstance<T extends BaseSharedPreferencesService>() => _instances[T] as T?;
+
   static Future<T> initializeInstance<T extends BaseSharedPreferencesService>(T Function() constructor) {
     final initialized = _instances[T];
     if (initialized != null) return Future<T>.value(initialized as T);

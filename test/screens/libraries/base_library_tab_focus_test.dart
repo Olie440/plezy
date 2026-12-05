@@ -136,12 +136,24 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: _ControlledTab(key: key, library: _library, load: load, onDataLoaded: () => loadedCalls++),
+        home: _ControlledTab(
+          key: key,
+          library: _library,
+          isActive: true,
+          load: load,
+          onDataLoaded: () => loadedCalls++,
+        ),
       ),
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: _ControlledTab(key: key, library: _libraryB, load: load, onDataLoaded: () => loadedCalls++),
+        home: _ControlledTab(
+          key: key,
+          library: _libraryB,
+          isActive: true,
+          load: load,
+          onDataLoaded: () => loadedCalls++,
+        ),
       ),
     );
 
@@ -159,6 +171,41 @@ void main() {
     expect(loadedCalls, 1);
   });
 
+  testWidgets('a hidden tab loads a new library only once it is shown', (tester) async {
+    final key = GlobalKey<_ControlledTabState>();
+    final loaded = <String>[];
+
+    Future<List<String>> load(MediaLibrary library) async {
+      loaded.add(library.id);
+      return ['items ${library.id}'];
+    }
+
+    Future<void> pumpTab(MediaLibrary library, {required bool isActive}) => tester.pumpWidget(
+      MaterialApp(
+        home: _ControlledTab(key: key, library: library, isActive: isActive, load: load),
+      ),
+    );
+
+    await pumpTab(_library, isActive: false);
+    await tester.pump();
+    expect(loaded, [_library.id]);
+
+    await pumpTab(_libraryB, isActive: false);
+    await tester.pump();
+    expect(loaded, [_library.id], reason: 'a hidden tab must not fetch on a library switch');
+    expect(find.text('items ${_library.id}'), findsNothing, reason: 'the previous library is cleared');
+
+    await pumpTab(_libraryB, isActive: true);
+    await tester.pump();
+    expect(loaded, [_library.id, _libraryB.id]);
+    expect(find.text('items ${_libraryB.id}'), findsOneWidget);
+
+    await pumpTab(_libraryB, isActive: false);
+    await pumpTab(_libraryB, isActive: true);
+    await tester.pump();
+    expect(loaded, [_library.id, _libraryB.id], reason: 'showing it again does not refetch');
+  });
+
   testWidgets('retained state rejects a stale failure after current success', (tester) async {
     final key = GlobalKey<_ControlledTabState>();
     final a = Completer<List<String>>();
@@ -168,12 +215,12 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: _ControlledTab(key: key, library: _library, load: load),
+        home: _ControlledTab(key: key, library: _library, isActive: true, load: load),
       ),
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: _ControlledTab(key: key, library: _libraryB, load: load),
+        home: _ControlledTab(key: key, library: _libraryB, isActive: true, load: load),
       ),
     );
 

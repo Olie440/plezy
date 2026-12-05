@@ -328,11 +328,28 @@ void main() {
       LibraryFilter(field: MediaFilterField.genre, values: ['Action']),
     ]);
   });
+  testWidgets('a library with no saved tab opens on Browse', (tester) async {
+    final harness = await _Harness.create(
+      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      clients: [_HubClient()],
+      libraryOrder: const [_libraryA],
+    );
+    addTearDown(harness.dispose);
+    await harness.pump(tester, settle: false);
+    await pumpRequestFrames(tester);
+
+    expect(harness.controller(tester).index, LibraryTabType.browse.index);
+  });
+
   testWidgets('switching through the TV Recommended backdrop keeps sibling tabs mounted', (tester) async {
     TvDetectionService.debugSetAppleTVOverride(true);
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // Libraries open on Browse unless a tab was chosen before.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
       clients: [client],
       libraryOrder: const [_libraryA],
     );
@@ -362,7 +379,11 @@ void main() {
   ) async {
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // Libraries open on Browse unless a tab was chosen before.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
       clients: [client],
       libraryOrder: const [_libraryA],
     );
@@ -424,7 +445,11 @@ void main() {
   testWidgets('Recommended live completion does not reclaim focus from a hosted cover', (tester) async {
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // Libraries open on Browse unless a tab was chosen before.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
       clients: [client],
       libraryOrder: const [_libraryA],
     );
@@ -465,7 +490,11 @@ void main() {
   testWidgets('entering the screen while its tab loads focuses the content once it lands', (tester) async {
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // Libraries open on Browse unless a tab was chosen before.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
       clients: [client],
       libraryOrder: const [_libraryA],
     );
@@ -493,7 +522,11 @@ void main() {
   testWidgets('service removals evict Discover and Recommended without bypassing their pacers', (tester) async {
     final client = _HubClient();
     final harness = await _Harness.create(
-      _GatedPreferences({'selected_library_key': _libraryA.globalKey}),
+      _GatedPreferences({
+        'selected_library_key': _libraryA.globalKey,
+        // Libraries open on Browse unless a tab was chosen before.
+        'library_tab_${_libraryA.globalKey}': LibraryTabType.recommended.name,
+      }),
       clients: [client],
       libraryOrder: const [_libraryA],
     );

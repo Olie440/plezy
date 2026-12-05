@@ -42,6 +42,9 @@ class StorageService extends BaseSharedPreferencesService {
     return BaseSharedPreferencesService.initializeInstance(() => StorageService._());
   }
 
+  /// The instance once [getInstance] has completed, else null.
+  static StorageService? get readyInstance => BaseSharedPreferencesService.readyInstance<StorageService>();
+
   @override
   Future<void> onInit() async {
     // Seed known values so logs can redact immediately on startup. Reading
