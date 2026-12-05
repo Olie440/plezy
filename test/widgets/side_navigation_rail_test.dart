@@ -991,8 +991,6 @@ void main() {
     ];
     Finder railItem(String label) =>
         find.byWidgetPredicate((w) => w is NavigationRailItem && w.collapsedLabel == label);
-    double homeToSettings(WidgetTester tester) =>
-        tester.getRect(railItem('Settings')).top - tester.getRect(railItem('Home')).top;
 
     Future<void> pumpTvRail(
       WidgetTester tester, {
@@ -1023,18 +1021,107 @@ void main() {
       expect(railItem('Library 1'), findsOneWidget);
     });
 
-    testWidgets('closed rail shows the first four libraries', (tester) async {
+    double top(WidgetTester tester, String label) => tester.getRect(railItem(label)).top;
+    Rect railRect(WidgetTester tester) => tester.getRect(
+      find.descendant(of: find.byType(SideNavigationRail), matching: find.byType(AnimatedContainer)).first,
+    );
+
+    testWidgets('closed rail keeps every library, packed tighter than open', (tester) async {
       await pumpTvRail(tester);
 
-      // Home, four libraries, then Settings: rows five and six take no space.
-      expect(homeToSettings(tester), closeTo(5 * (NavigationRailItem.collapsedItemHeight + 4), 0.5));
+      const pitch = SideNavigationRailState.tvCollapsedItemHeight + 4;
+      expect(top(tester, 'Library 1') - top(tester, 'Home'), closeTo(pitch, 0.5));
+      expect(top(tester, 'Library 6') - top(tester, 'Home'), closeTo(6 * pitch, 0.5));
     });
 
-    testWidgets('open rail shows every library', (tester) async {
+    testWidgets('open rail spaces its rows 44 apart', (tester) async {
       await pumpTvRail(tester, focused: true);
 
-      // Home plus all six libraries above Settings, at the expanded row height.
-      expect(homeToSettings(tester), closeTo(7 * (48 + 4), 0.5));
+      const pitch = SideNavigationRailState.tvExpandedItemHeight + 4;
+      expect(top(tester, 'Library 1') - top(tester, 'Home'), closeTo(pitch, 0.5));
+      expect(top(tester, 'Library 6') - top(tester, 'Home'), closeTo(6 * pitch, 0.5));
+    });
+
+    testWidgets('closed rail centres its destinations above a Settings footer that mirrors the profile', (
+      tester,
+    ) async {
+      await pumpTvRail(tester);
+
+      final rail = railRect(tester);
+      final settings = tester.getRect(railItem('Settings'));
+      // The profile's row height and edge inset, at the bottom.
+      expect(settings.height, NavigationRailItem.collapsedItemHeight);
+      expect(rail.bottom - settings.bottom, closeTo(16, 0.5));
+
+      // Home to the last library (and its trailing gap) sits centred in the
+      // list's viewport, which ends at the footer (Settings and its gap).
+      final viewport = railScrollRect(tester);
+      expect(viewport.bottom, closeTo(settings.top - 4, 0.5));
+      final itemsCenter = (top(tester, 'Home') + tester.getRect(railItem('Library 6')).bottom + 4) / 2;
+      expect(itemsCenter, closeTo(viewport.center.dy, 0.5));
+    });
+
+    testWidgets('open rail keeps the Settings footer while the list fits', (tester) async {
+      await pumpTvRail(tester, focused: true);
+
+      expect(railRect(tester).bottom - tester.getRect(railItem('Settings')).bottom, closeTo(16, 0.5));
+    });
+
+    group('open rail that overflows', () {
+      Finder realSettings() => find.byWidgetPredicate(
+        (w) => w is NavigationRailItem && w.collapsedLabel == 'Settings' && w.focusNode.canRequestFocus,
+      );
+      Finder settingsStandIn() => find.byWidgetPredicate(
+        (w) => w is NavigationRailItem && w.collapsedLabel == 'Settings' && !w.focusNode.canRequestFocus,
+      );
+
+      Future<void> pumpShortTvRail(WidgetTester tester, {required bool focused, bool settle = true}) async {
+        await TvDetectionService.getInstance();
+        TvDetectionService.setForceTVSync(true);
+        // Seven open rows (308) overflow the room left above the footer.
+        await _pumpBasicRail(tester, libraries: tvLibraries, isSidebarFocused: focused, height: 300, settle: settle);
+      }
+
+      testWidgets('makes Settings the list\'s last row', (tester) async {
+        await pumpShortTvRail(tester, focused: true);
+
+        expect(realSettings(), findsOneWidget);
+        expect(tester.getRect(realSettings()).top - tester.getRect(railItem('Library 6')).bottom, closeTo(4, 0.5));
+        // The footer's stand-in has slid off the rail's bottom edge.
+        expect(tester.getRect(settingsStandIn()).top, greaterThanOrEqualTo(railRect(tester).bottom));
+      });
+
+      testWidgets('slides the Settings footer down on its own as it opens', (tester) async {
+        await pumpShortTvRail(tester, focused: false);
+        final closedTop = tester.getRect(railItem('Settings')).top;
+
+        await pumpShortTvRail(tester, focused: true, settle: false);
+        var previous = closedTop;
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final standInTop = tester.getRect(settingsStandIn()).top;
+          expect(standInTop, greaterThanOrEqualTo(previous - 0.01), reason: 'frame $frame');
+          previous = standInTop;
+        }
+        await tester.pumpAndSettle();
+        expect(previous, greaterThanOrEqualTo(railRect(tester).bottom));
+      });
+
+      testWidgets('D-pad reaches Settings at the end of the list', (tester) async {
+        final key = GlobalKey<SideNavigationRailState>();
+        await TvDetectionService.getInstance();
+        TvDetectionService.setForceTVSync(true);
+        await _pumpBasicRail(tester, libraries: tvLibraries, isSidebarFocused: true, sideNavKey: key, height: 300);
+
+        key.currentState!.focusHomeItem();
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 7; i++) {
+          await _press(tester, LogicalKeyboardKey.arrowDown);
+        }
+        final settings = tester.widget<NavigationRailItem>(realSettings());
+        expect(settings.focusNode.hasFocus, isTrue);
+        expect(tester.getRect(realSettings()).bottom, lessThanOrEqualTo(railRect(tester).bottom));
+      });
     });
 
     Future<TestGesture> hoverOpen(WidgetTester tester) async {
@@ -1047,39 +1134,40 @@ void main() {
       return gesture;
     }
 
-    double opacityOf(WidgetTester tester, String label) =>
-        tester.widget<Opacity>(find.ancestor(of: railItem(label), matching: find.byType(Opacity)).first).opacity;
+    testWidgets('opening: icons keep their x, so only the labels arrive', (tester) async {
+      await pumpTvRail(tester);
+      final icon = find.descendant(of: railItem('Home'), matching: find.byIcon(Symbols.home_rounded)).first;
+      final closedX = tester.getCenter(icon).dx;
 
-    // The extra libraries slide out from behind library 4 and back under it,
-    // moving with Settings, so Settings never sweeps over a visible library.
-    for (final opening in [true, false]) {
-      testWidgets('${opening ? 'opening' : 'closing'}: Settings travels with the extra libraries', (tester) async {
-        await pumpTvRail(tester);
-        final closedGap = homeToSettings(tester);
-        final gesture = await hoverOpen(tester);
-        if (!opening) {
-          await tester.pumpAndSettle();
-          await gesture.moveTo(const Offset(799, 599));
-          // Past the hover-exit collapse delay.
-          await tester.pump(const Duration(milliseconds: 150));
-        }
+      await hoverOpen(tester);
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.getCenter(icon).dx, closeTo(closedX, 0.01), reason: 'frame $frame');
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(icon).dx, closeTo(closedX, 0.01));
+    });
 
-        var sawPartialFade = false;
-        for (var frame = 0; frame < 25; frame++) {
-          await tester.pump(const Duration(milliseconds: 16));
-          final opacity = opacityOf(tester, 'Library 6');
-          if (opacity > 0 && opacity < 1) sawPartialFade = true;
-          expect(
-            tester.getRect(railItem('Settings')).top - tester.getRect(railItem('Library 6')).bottom,
-            closeTo(4, 0.5),
-            reason: 'frame $frame',
-          );
-        }
-        expect(sawPartialFade, isTrue);
-        await tester.pumpAndSettle();
-        if (!opening) expect(homeToSettings(tester), closeTo(closedGap, 0.5));
-      });
-    }
+    testWidgets('closing: the labels drop at once', (tester) async {
+      await pumpTvRail(tester, focused: true);
+      double homeLabelAlpha() => tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.descendant(of: railItem('Home'), matching: find.text('Home')),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .style!
+          .color!
+          .a;
+      expect(homeLabelAlpha(), greaterThan(0));
+
+      await pumpTvRail(tester, settle: false);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(homeLabelAlpha(), 0.0);
+      await tester.pumpAndSettle();
+    });
 
     // Leaving the rail lifts the focused-rail suppression of the selected pill
     // as the close starts; the open layout's side of the morph used to flash
@@ -1119,18 +1207,23 @@ void main() {
       }
     });
 
-    test('extra libraries show only over the last 40% of open, the same both ways', () {
-      // Closing runs openness 1 → 0, so they fade out over the first 40% of
-      // the time; opening runs 0 → 1 and fades them in over the last 40%.
-      expect(SideNavigationRailState.tvOverflowOpacity(1), 1.0);
-      expect(SideNavigationRailState.tvOverflowOpacity(0.8), closeTo(0.5, 1e-9));
-      expect(SideNavigationRailState.tvOverflowOpacity(0.6), 0.0);
-      expect(SideNavigationRailState.tvOverflowOpacity(0.3), 0.0);
+    test('labels fade in over the first half of opening and drop at once closing', () {
+      expect(NavigationRailItem.tvLabelOpacityFor(0, collapsing: false), 0.0);
+      expect(NavigationRailItem.tvLabelOpacityFor(0.25, collapsing: false), closeTo(0.5, 1e-9));
+      expect(NavigationRailItem.tvLabelOpacityFor(0.5, collapsing: false), 1.0);
+      expect(NavigationRailItem.tvLabelOpacityFor(1, collapsing: true), 0.0);
     });
 
-    test('the morph eases evenly both ways, opening a little quicker', () {
+    test('TV eases out both ways; other platforms ease evenly', () async {
+      await TvDetectionService.getInstance();
+      TvDetectionService.setForceTVSync(true);
+      expect(SideNavigationRailState.curveFor(collapsing: true), Curves.easeOutCubic);
+      expect(SideNavigationRailState.curveFor(collapsing: false), Curves.easeOutCubic);
+
+      TvDetectionService.setForceTVSync(false);
       expect(SideNavigationRailState.curveFor(collapsing: true), Curves.easeInOutCubic);
       expect(SideNavigationRailState.curveFor(collapsing: false), Curves.easeInOutCubic);
+
       expect(SideNavigationRailState.durationFor(collapsing: false), const Duration(milliseconds: 250));
       expect(SideNavigationRailState.durationFor(collapsing: true), const Duration(milliseconds: 275));
     });

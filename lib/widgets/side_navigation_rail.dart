@@ -138,6 +138,10 @@ class NavigationRailItem extends StatelessWidget {
   /// Expanded row height: fixed for collapsible items, a minimum for
   /// expanded-only items (whose labels may add a second line).
   final double expandedHeight;
+
+  /// Closed row height. The TV rail packs its icons tighter than the open
+  /// rows, so opening spreads them apart as the labels come in.
+  final double collapsedHeight;
   final bool suppressSelectedBackground;
 
   /// Background tint while keyboard-focused, and its stronger variant used
@@ -168,6 +172,7 @@ class NavigationRailItem extends StatelessWidget {
     this.horizontalPadding = 17,
     this.expandedContentWidth = SideNavigationRailState.expandedWidth - 24,
     this.expandedHeight = 48,
+    this.collapsedHeight = collapsedItemHeight,
     this.suppressSelectedBackground = false,
     this.focusAlpha = 0.12,
     this.selectedFocusAlpha = 0.15,
@@ -277,6 +282,17 @@ class NavigationRailItem extends StatelessWidget {
   static double labelOpacityFor(double expansion) =>
       ((expansion - labelFadeStart) / (1 - labelFadeStart)).clamp(0.0, 1.0);
 
+  /// TV labels, as on YouTube's rail: closing drops them at once, so none
+  /// trails the narrowing strip; opening fades them in over the first half of
+  /// the move (about 50 ms on the ease-out curve), beside icons that are
+  /// already in place.
+  @visibleForTesting
+  static double tvLabelOpacityFor(double expansion, {required bool collapsing}) =>
+      collapsing ? 0 : (expansion / 0.5).clamp(0.0, 1.0);
+
+  double _labelOpacity(double expansion) =>
+      PlatformDetector.isTV() ? tvLabelOpacityFor(expansion, collapsing: isCollapsed) : labelOpacityFor(expansion);
+
   /// Fully open, only the expanded layout exists in the tree. Closed and
   /// mid-morph share one layout (at 0 it draws exactly the collapsed pill and
   /// icon, with the label laid out but transparent), so opening's first frame
@@ -293,10 +309,10 @@ class NavigationRailItem extends StatelessWidget {
     }
 
     final collapsedWidth = _collapsedItemWidth(context);
-    const collapsedHeight = collapsedItemHeight;
     final collapsedPillWidth = collapsedWidth < collapsedIndicatorWidth ? collapsedWidth : collapsedIndicatorWidth;
     final indicatorLeft = lerpDouble((collapsedWidth - collapsedPillWidth) / 2, 0, expansion);
-    final indicatorTop = lerpDouble((collapsedHeight - collapsedIndicatorHeight) / 2, 0, expansion);
+    final collapsedPillHeight = collapsedHeight < collapsedIndicatorHeight ? collapsedHeight : collapsedIndicatorHeight;
+    final indicatorTop = lerpDouble((collapsedHeight - collapsedPillHeight) / 2, 0, expansion);
     final iconLeft = lerpDouble((collapsedWidth - iconSize) / 2, horizontalPadding, expansion);
     final iconTop = lerpDouble((collapsedHeight - iconSize) / 2, (expandedHeight - iconSize) / 2, expansion);
 
@@ -314,7 +330,7 @@ class NavigationRailItem extends StatelessWidget {
               top: indicatorTop,
               child: Container(
                 width: lerpDouble(collapsedPillWidth, expandedContentWidth, expansion),
-                height: lerpDouble(collapsedIndicatorHeight, expandedHeight, expansion),
+                height: lerpDouble(collapsedPillHeight, expandedHeight, expansion),
                 decoration: BoxDecoration(
                   color: _indicatorColor(t, focused: focused, expansion: expansion),
                   borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
@@ -337,7 +353,7 @@ class NavigationRailItem extends StatelessWidget {
                     child: _buildExpandedContent(
                       context,
                       t,
-                      labelOpacity: labelOpacityFor(expansion),
+                      labelOpacity: _labelOpacity(expansion),
                       showLeading: false,
                     ),
                   ),
@@ -460,6 +476,15 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   static const double _horizontalPadding = 12.0;
   static const double _collapsedHorizontalPadding = 4.0;
   static const double _itemGap = 4.0;
+
+  /// Closed TV rows: the icons sit closer together than the open rows (36
+  /// apart rather than 52), and every destination stays in the strip.
+  static const double tvCollapsedItemHeight = 32.0;
+
+  /// Open TV rows: 40 tall, 44 apart (desktop rows stay 48).
+  static const double tvExpandedItemHeight = 40.0;
+
+  double get _itemExpandedHeight => _tvLayout ? tvExpandedItemHeight : 48;
   static const Duration _collapseDelay = Duration(milliseconds: 150);
 
   /// Trailing corner radius of the floating (hover/touch) overlay panel; the
@@ -478,8 +503,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// (about 63% of it in the first fifth), so the costly first frame of the
   /// morph read as a jump opening and a snap closing. Every consumer that
   /// tracks the morph picks its curve via [curveFor] so they all stay in step.
-  static const Curve expandCurve = Curves.easeInOutCubic;
-  static const Curve collapseCurve = Curves.easeInOutCubic;
+  ///
+  /// TV moves like YouTube's rail instead: an ease-out both ways, so the move
+  /// lands almost at once and settles (Impeller has no costly first frame).
+  static Curve get expandCurve => PlatformDetector.isTV() ? Curves.easeOutCubic : Curves.easeInOutCubic;
+  static Curve get collapseCurve => PlatformDetector.isTV() ? Curves.easeOutCubic : Curves.easeInOutCubic;
 
   static Curve curveFor({required bool collapsing}) => collapsing ? collapseCurve : expandCurve;
 
@@ -500,9 +528,22 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   /// Edge padding around the item column; collapsed rails center their items
   /// (72px in the 80px desktop strip, 40px in the 48px TV strip).
+  ///
+  /// TV keeps the closed padding open too, and insets each row's content by
+  /// [tvItemHorizontalPadding], so every icon sits at the same x open and
+  /// closed (centred in the strip) and opening only adds the labels.
   static double horizontalPaddingForContext(BuildContext _, {required bool isCollapsed}) {
+    if (PlatformDetector.isTV()) return _collapsedHorizontalPadding;
     return isCollapsed ? _collapsedHorizontalPadding : _horizontalPadding;
   }
+
+  /// Open TV row inset: (strip row width - icon) / 2, the closed icon's inset.
+  static const double tvItemHorizontalPadding =
+      (tvCollapsedWidth - 2 * _collapsedHorizontalPadding - NavigationRailItem.defaultIconSize) / 2;
+
+  double get _itemHorizontalPadding => _tvLayout ? tvItemHorizontalPadding : 17;
+
+  double get _itemExpandedContentWidth => expandedWidth - 2 * horizontalPaddingForContext(context, isCollapsed: false);
 
   static const _kProfile = 'profile';
   static const _kHome = 'home';
@@ -523,6 +564,14 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   // Unified focus state tracker for all nav items (main + libraries)
   late final FocusMemoryTracker _focusTracker;
+
+  /// Node for the TV footer's Settings stand-in, shown sliding away while the
+  /// real (focusable) Settings is the open list's last row.
+  final _settingsStandInNode = FocusNode(
+    debugLabel: 'nav settings stand-in',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   /// Whether the sidebar should be expanded (always, hover, or focus)
   bool get _shouldExpand => widget.alwaysExpanded || _isHovered || _isTouchExpanded || widget.isSidebarFocused;
@@ -548,17 +597,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   /// left to watch.
   bool get _showDownloadsItem => _showDownloads && (!_tvLayout || widget.isOfflineMode);
 
-  /// Libraries shown on the closed TV rail; opening it reveals the rest.
-  static const int tvCollapsedLibraryCount = 4;
-
-  /// Opacity of the TV rail's extra libraries (past [tvCollapsedLibraryCount])
-  /// at [openness], the open/close tween's linear-time value (0 closed, 1
-  /// open). They show only over its last 40%, the same both ways, so opening
-  /// is closing rewound: closing, they fade out before they have moved much
-  /// and the fast middle of the move passes with them hidden; opening, they
-  /// stay hidden through it and fade in as they settle. Shown while still
-  /// sliding out, the last row trailed the rest of the menu.
-  static double tvOverflowOpacity(double openness) => ((openness - 0.6) / 0.4).clamp(0.0, 1.0);
+  /// Closed height of the rail's list rows (the pinned profile keeps
+  /// [NavigationRailItem.collapsedItemHeight], which the TV chrome lines up on).
+  double get _listCollapsedItemHeight => _tvLayout ? tvCollapsedItemHeight : NavigationRailItem.collapsedItemHeight;
 
   /// macOS has the system green button; mobile/TV have no OS fullscreen toggle.
   bool get _showFullscreenToggle => Platform.isWindows || Platform.isLinux;
@@ -573,6 +614,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   void dispose() {
     _collapseTimer?.cancel();
     _focusTracker.dispose();
+    _settingsStandInNode.dispose();
     super.dispose();
   }
 
@@ -917,6 +959,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   }
 
   /// Calculate top padding for macOS traffic lights
+  /// TV: Settings' inset from the bottom edge, mirroring the profile's.
+  double _getBottomPadding(BuildContext context) => MediaQuery.paddingOf(context).bottom + _tvTopPadding;
+
   double _getTopPadding(BuildContext context) {
     double basePadding = MediaQuery.paddingOf(context).top + _tvTopPadding;
 
@@ -1023,6 +1068,148 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
           isCollapsed: isCollapsed,
         );
         _debugAssertUniqueFocusOrder(focusOrder);
+        Widget buildSettingsItem({FocusNode? focusNode}) => _buildNavItem(
+          icon: Symbols.settings_rounded,
+          selectedIcon: Symbols.settings_rounded,
+          label: Translations.of(context).common.settings,
+          isSelected: widget.selectedTab == NavigationTabId.settings,
+          onTap: () => widget.onDestinationSelected(NavigationTabId.settings),
+          focusNode: focusNode ?? _focusTracker.get(_kSettings),
+          isCollapsed: isCollapsed,
+          // The TV footer mirrors the pinned profile row.
+          collapsedHeight: _tvLayout ? NavigationRailItem.collapsedItemHeight : null,
+        );
+        // Every TV list row is one destination: its expanded height plus a gap.
+        final tvRowCount =
+            (widget.isOfflineMode && widget.onReconnect != null ? 1 : 0) +
+            (widget.isOfflineMode
+                ? 0
+                : 1 +
+                      (nowPlayingTrack != null ? 1 : 0) +
+                      visibleRows.whereType<_LibraryItemRow>().length +
+                      (hasLiveTv ? 1 : 0)) +
+            (_showDownloadsItem ? 1 : 0);
+        // TV: open, Settings is the list's last row once the open list
+        // overflows; otherwise (and closed) it is the pinned footer.
+        Widget buildRailList({required bool settingsInList}) => AnimatedPadding(
+          padding: .symmetric(horizontal: horizontalPadding),
+          duration: durationFor(collapsing: isCollapsed),
+          curve: curveFor(collapsing: isCollapsed),
+          // The min-height box keeps a long (expanded)
+          // list scrollable; _alignRailList places it.
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              clipBehavior: Clip.hardEdge,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: _alignRailList(
+                  isCollapsed: isCollapsed,
+                  list: Column(
+                    mainAxisSize: _tvLayout ? MainAxisSize.max : MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // TV: the destinations sit centred between
+                      // the profile and Settings while they fit,
+                      // and run from the top once they do not
+                      // (with the trailing Spacer).
+                      if (_tvLayout) const Spacer(),
+                      if (widget.isOfflineMode && widget.onReconnect != null) ...[
+                        _buildReconnectItem(isCollapsed: isCollapsed),
+                        const SizedBox(height: _itemGap),
+                      ],
+                      if (!widget.isOfflineMode) ...[
+                        _buildNavItem(
+                          icon: Symbols.home_rounded,
+                          selectedIcon: Symbols.home_rounded,
+                          label: Translations.of(context).common.home,
+                          isSelected: widget.selectedTab == NavigationTabId.discover,
+                          onTap: () => widget.onDestinationSelected(NavigationTabId.discover),
+                          focusNode: _focusTracker.get(_kHome),
+                          isCollapsed: isCollapsed,
+                        ),
+                        const SizedBox(height: _itemGap),
+                        // Now Playing — only while a music session is live.
+                        if (nowPlayingTrack != null && musicService != null) ...[
+                          _buildNowPlayingItem(nowPlayingTrack, musicService, isCollapsed: isCollapsed),
+                          const SizedBox(height: _itemGap),
+                        ],
+                        if (_tvLayout)
+                          _buildTvLibraryItems(visibleRows, isCollapsed: isCollapsed)
+                        else ...[
+                          _buildLibrariesSection(
+                            visibleRows,
+                            hiddenRows,
+                            hiddenLibraries.length,
+                            t,
+                            isCollapsed: isCollapsed,
+                          ),
+                          const SizedBox(height: _itemGap),
+                        ],
+                        if (context.watch<MultiServerProvider>().hasLiveTv) ...[
+                          _buildNavItem(
+                            icon: Symbols.live_tv_rounded,
+                            selectedIcon: Symbols.live_tv_rounded,
+                            label: Translations.of(context).navigation.liveTv,
+                            isSelected: widget.selectedTab == NavigationTabId.liveTv,
+                            onTap: () => widget.onDestinationSelected(NavigationTabId.liveTv),
+                            focusNode: _focusTracker.get('liveTv'),
+                            isCollapsed: isCollapsed,
+                          ),
+                          const SizedBox(height: _itemGap),
+                        ],
+                        if (hasExplore && !_tvLayout) ...[
+                          _buildNavItem(
+                            icon: Symbols.explore_rounded,
+                            selectedIcon: Symbols.explore_rounded,
+                            label: Translations.of(context).navigation.explore,
+                            isSelected: widget.selectedTab == NavigationTabId.explore,
+                            onTap: () => widget.onDestinationSelected(NavigationTabId.explore),
+                            focusNode: _focusTracker.get(_kExplore),
+                            isCollapsed: isCollapsed,
+                          ),
+                          const SizedBox(height: _itemGap),
+                        ],
+                        if (!_tvLayout) ...[
+                          _buildNavItem(
+                            icon: Symbols.search_rounded,
+                            selectedIcon: Symbols.search_rounded,
+                            label: Translations.of(context).common.search,
+                            isSelected: widget.selectedTab == NavigationTabId.search,
+                            onTap: () => widget.onDestinationSelected(NavigationTabId.search),
+                            focusNode: _focusTracker.get(_kSearch),
+                            isCollapsed: isCollapsed,
+                          ),
+                          const SizedBox(height: _itemGap),
+                        ],
+                      ],
+                      // Downloads (hidden on Apple TV — no user
+                      // file storage)
+                      if (_showDownloadsItem) ...[
+                        _buildNavItem(
+                          icon: Symbols.download_rounded,
+                          selectedIcon: Symbols.download_rounded,
+                          label: Translations.of(context).navigation.downloads,
+                          isSelected: widget.selectedTab == NavigationTabId.downloads,
+                          onTap: () => widget.onDestinationSelected(NavigationTabId.downloads),
+                          focusNode: _focusTracker.get(_kDownloads),
+                          isCollapsed: isCollapsed,
+                        ),
+                        const SizedBox(height: _itemGap),
+                      ],
+                      // TV: Settings is the pinned footer below,
+                      // or (open and overflowing) the list's last row.
+                      if (_tvLayout) ...[
+                        const Spacer(),
+                        if (settingsInList) ...[buildSettingsItem(), SizedBox(height: _getBottomPadding(context))],
+                      ] else
+                        buildSettingsItem(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
         return TapRegion(
           onTapOutside: (_) {
             if (_isTouchExpanded) {
@@ -1098,130 +1285,26 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                 child: _buildProfileItem(activeProfile, activeProfiles!, isCollapsed: isCollapsed),
                               ),
                             Expanded(
-                              child: AnimatedPadding(
-                                padding: .symmetric(horizontal: horizontalPadding),
-                                duration: durationFor(collapsing: isCollapsed),
-                                curve: curveFor(collapsing: isCollapsed),
-                                // Collapsed rails center their items vertically;
-                                // expanding glides them back to the top in step
-                                // with the width morph. The min-height box keeps
-                                // a long (expanded) list scrollable as before.
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) => SingleChildScrollView(
-                                    clipBehavior: Clip.hardEdge,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                                      child: AnimatedAlign(
-                                        alignment: isCollapsed ? Alignment.center : Alignment.topCenter,
-                                        duration: durationFor(collapsing: isCollapsed),
-                                        curve: curveFor(collapsing: isCollapsed),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                                          children: [
-                                            if (widget.isOfflineMode && widget.onReconnect != null) ...[
-                                              _buildReconnectItem(isCollapsed: isCollapsed),
-                                              const SizedBox(height: _itemGap),
-                                            ],
-                                            if (!widget.isOfflineMode) ...[
-                                              _buildNavItem(
-                                                icon: Symbols.home_rounded,
-                                                selectedIcon: Symbols.home_rounded,
-                                                label: Translations.of(context).common.home,
-                                                isSelected: widget.selectedTab == NavigationTabId.discover,
-                                                onTap: () => widget.onDestinationSelected(NavigationTabId.discover),
-                                                focusNode: _focusTracker.get(_kHome),
-                                                isCollapsed: isCollapsed,
-                                              ),
-                                              const SizedBox(height: _itemGap),
-                                              // Now Playing — only while a music session is live.
-                                              if (nowPlayingTrack != null && musicService != null) ...[
-                                                _buildNowPlayingItem(
-                                                  nowPlayingTrack,
-                                                  musicService,
-                                                  isCollapsed: isCollapsed,
-                                                ),
-                                                const SizedBox(height: _itemGap),
-                                              ],
-                                              if (_tvLayout)
-                                                _buildTvLibraryItems(visibleRows, isCollapsed: isCollapsed)
-                                              else ...[
-                                                _buildLibrariesSection(
-                                                  visibleRows,
-                                                  hiddenRows,
-                                                  hiddenLibraries.length,
-                                                  t,
-                                                  isCollapsed: isCollapsed,
-                                                ),
-                                                const SizedBox(height: _itemGap),
-                                              ],
-                                              if (context.watch<MultiServerProvider>().hasLiveTv) ...[
-                                                _buildNavItem(
-                                                  icon: Symbols.live_tv_rounded,
-                                                  selectedIcon: Symbols.live_tv_rounded,
-                                                  label: Translations.of(context).navigation.liveTv,
-                                                  isSelected: widget.selectedTab == NavigationTabId.liveTv,
-                                                  onTap: () => widget.onDestinationSelected(NavigationTabId.liveTv),
-                                                  focusNode: _focusTracker.get('liveTv'),
-                                                  isCollapsed: isCollapsed,
-                                                ),
-                                                const SizedBox(height: _itemGap),
-                                              ],
-                                              if (hasExplore && !_tvLayout) ...[
-                                                _buildNavItem(
-                                                  icon: Symbols.explore_rounded,
-                                                  selectedIcon: Symbols.explore_rounded,
-                                                  label: Translations.of(context).navigation.explore,
-                                                  isSelected: widget.selectedTab == NavigationTabId.explore,
-                                                  onTap: () => widget.onDestinationSelected(NavigationTabId.explore),
-                                                  focusNode: _focusTracker.get(_kExplore),
-                                                  isCollapsed: isCollapsed,
-                                                ),
-                                                const SizedBox(height: _itemGap),
-                                              ],
-                                              if (!_tvLayout) ...[
-                                                _buildNavItem(
-                                                  icon: Symbols.search_rounded,
-                                                  selectedIcon: Symbols.search_rounded,
-                                                  label: Translations.of(context).common.search,
-                                                  isSelected: widget.selectedTab == NavigationTabId.search,
-                                                  onTap: () => widget.onDestinationSelected(NavigationTabId.search),
-                                                  focusNode: _focusTracker.get(_kSearch),
-                                                  isCollapsed: isCollapsed,
-                                                ),
-                                                const SizedBox(height: _itemGap),
-                                              ],
-                                            ],
-                                            // Downloads (hidden on Apple TV — no user
-                                            // file storage)
-                                            if (_showDownloadsItem) ...[
-                                              _buildNavItem(
-                                                icon: Symbols.download_rounded,
-                                                selectedIcon: Symbols.download_rounded,
-                                                label: Translations.of(context).navigation.downloads,
-                                                isSelected: widget.selectedTab == NavigationTabId.downloads,
-                                                onTap: () => widget.onDestinationSelected(NavigationTabId.downloads),
-                                                focusNode: _focusTracker.get(_kDownloads),
-                                                isCollapsed: isCollapsed,
-                                              ),
-                                              const SizedBox(height: _itemGap),
-                                            ],
-                                            _buildNavItem(
-                                              icon: Symbols.settings_rounded,
-                                              selectedIcon: Symbols.settings_rounded,
-                                              label: Translations.of(context).common.settings,
-                                              isSelected: widget.selectedTab == NavigationTabId.settings,
-                                              onTap: () => widget.onDestinationSelected(NavigationTabId.settings),
-                                              focusNode: _focusTracker.get(_kSettings),
-                                              isCollapsed: isCollapsed,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                              child: _tvLayout
+                                  ? LayoutBuilder(
+                                      builder: (context, constraints) {
+                                        final settingsInList =
+                                            !isCollapsed &&
+                                            tvRowCount * _tvOpenRowExtent >
+                                                constraints.maxHeight - _tvFooterExtent(context);
+                                        return _buildTvListAndSettings(
+                                          isCollapsed: isCollapsed,
+                                          settingsInList: settingsInList,
+                                          list: buildRailList(settingsInList: settingsInList),
+                                          // While Settings lives in the list, the
+                                          // footer is a stand-in that only slides.
+                                          settings: settingsInList
+                                              ? ExcludeFocus(child: buildSettingsItem(focusNode: _settingsStandInNode))
+                                              : buildSettingsItem(),
+                                        );
+                                      },
+                                    )
+                                  : buildRailList(settingsInList: false),
                             ),
                             if (_showFullscreenToggle)
                               AnimatedPadding(
@@ -1244,6 +1327,71 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     );
   }
 
+  /// Open TV row pitch: its expanded height plus the list gap.
+  static const double _tvOpenRowExtent = tvExpandedItemHeight + _itemGap;
+
+  /// Height of the TV Settings footer's slot (its row, gap and edge inset).
+  double _tvFooterExtent(BuildContext context) => _tvOpenRowExtent + _getBottomPadding(context);
+
+  /// TV: the destination list over the Settings footer, which mirrors the
+  /// pinned profile header and moves on its own, never riding along under the
+  /// list. Closed, it sits at the foot of the strip. Opening, it stays put
+  /// while the open list fits; otherwise it slides off the bottom edge,
+  /// handing the list its room, and Settings becomes the list's last row.
+  Widget _buildTvListAndSettings({
+    required bool isCollapsed,
+    required bool settingsInList,
+    required Widget list,
+    required Widget settings,
+  }) {
+    final bottomInset = _getBottomPadding(context);
+    final footerExtent = _tvFooterExtent(context);
+    return Column(
+      children: [
+        Expanded(child: list),
+        // Shrinking the footer's slot lowers its top edge, carrying Settings
+        // down past the rail's clipped bottom edge.
+        TweenAnimationBuilder<double>(
+          tween: Tween(end: settingsInList ? 0.0 : 1.0),
+          duration: durationFor(collapsing: isCollapsed),
+          curve: curveFor(collapsing: isCollapsed),
+          builder: (context, reveal, child) => SizedBox(
+            height: footerExtent * reveal,
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: footerExtent,
+              maxHeight: footerExtent,
+              child: child,
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(_collapsedHorizontalPadding, 0, _collapsedHorizontalPadding, bottomInset),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [settings],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Places the rail's list in its at-least-viewport-tall scroll box.
+  /// Collapsed desktop rails center it vertically; expanding glides it back to
+  /// the top in step with the width morph. TV keeps it top-aligned both ways
+  /// and stretches it to the viewport, so its Spacer can hold Settings at the
+  /// foot while the list fits.
+  Widget _alignRailList({required bool isCollapsed, required Widget list}) {
+    if (_tvLayout) return IntrinsicHeight(child: list);
+    return AnimatedAlign(
+      alignment: isCollapsed ? Alignment.center : Alignment.topCenter,
+      duration: durationFor(collapsing: isCollapsed),
+      curve: curveFor(collapsing: isCollapsed),
+      child: list,
+    );
+  }
+
   Widget _buildNavItem({
     required IconData icon,
     required IconData selectedIcon,
@@ -1253,6 +1401,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     required FocusNode focusNode,
     required bool isCollapsed,
     bool autofocus = false,
+    double? collapsedHeight,
   }) {
     final t = tokens(context);
 
@@ -1267,6 +1416,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       ),
       labelColor: isSelected ? t.text : t.textMuted,
       collapsedLabel: label,
+      collapsedHeight: collapsedHeight ?? _listCollapsedItemHeight,
+      horizontalPadding: _itemHorizontalPadding,
+      expandedContentWidth: _itemExpandedContentWidth,
+      expandedHeight: _itemExpandedHeight,
       isSelected: isSelected,
       isCollapsed: isCollapsed,
       onTap: onTap,
@@ -1296,6 +1449,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         label: Text(profile.displayName, style: const TextStyle(fontSize: 14), overflow: .ellipsis, maxLines: 1),
         labelColor: t.textMuted,
         collapsedLabel: profile.displayName,
+        horizontalPadding: _itemHorizontalPadding,
+        expandedContentWidth: _itemExpandedContentWidth,
+        expandedHeight: _itemExpandedHeight,
         isSelected: false,
         isCollapsed: isCollapsed,
         onTap: () => unawaited(_openProfileMenu(itemContext)),
@@ -1362,6 +1518,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       label: buildLabel(1),
       labelBuilder: buildLabel,
       collapsedLabel: Translations.of(context).music.nowPlaying,
+      collapsedHeight: _listCollapsedItemHeight,
+      horizontalPadding: _itemHorizontalPadding,
+      expandedContentWidth: _itemExpandedContentWidth,
+      expandedHeight: _itemExpandedHeight,
       isSelected: false,
       isCollapsed: isCollapsed,
       onTap: () => unawaited(openNowPlaying(context)),
@@ -1385,6 +1545,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             ),
       labelColor: widget.isReconnecting ? null : t.textMuted,
       collapsedLabel: Translations.of(context).common.reconnect,
+      collapsedHeight: _listCollapsedItemHeight,
+      horizontalPadding: _itemHorizontalPadding,
+      expandedContentWidth: _itemExpandedContentWidth,
+      expandedHeight: _itemExpandedHeight,
       isSelected: false,
       isCollapsed: isCollapsed,
       // ignore: no-empty-block - no-op tap handler while reconnecting
@@ -1419,45 +1583,19 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     );
   }
 
-  /// TV: each visible library is a top-level rail destination. The closed
-  /// rail shows the first [tvCollapsedLibraryCount]; the rest unfold in step
-  /// with the width morph when it opens.
+  /// TV: each visible library is a top-level rail destination, closed and
+  /// open alike.
   Widget _buildTvLibraryItems(List<_LibraryNavRow> rows, {required bool isCollapsed}) {
-    final items = [
-      for (final row in rows)
-        if (row is _LibraryItemRow) row,
-    ];
-    Widget buildItem(_LibraryItemRow row) => Padding(
-      padding: const EdgeInsets.only(bottom: _itemGap),
-      child: _buildTvLibraryItem(row, isCollapsed: isCollapsed),
-    );
-    final overflow = items.skip(tvCollapsedLibraryCount).toList();
     return Column(
       mainAxisSize: .min,
       crossAxisAlignment: .stretch,
       children: [
-        ...items.take(tvCollapsedLibraryCount).map(buildItem),
-        if (overflow.isNotEmpty)
-          // The extra libraries slide out from behind library 4 (and back
-          // under it on close), moving with Settings rather than letting
-          // Settings sweep over them.
-          TweenAnimationBuilder<double>(
-            tween: Tween(end: isCollapsed ? 0.0 : 1.0),
-            duration: durationFor(collapsing: isCollapsed),
-            builder: (context, value, child) {
-              // The rail's open/close curves, run forwards in time like every
-              // other part of the morph.
-              final reveal = isCollapsed ? 1 - collapseCurve.transform(1 - value) : expandCurve.transform(value);
-              return ClipRect(
-                child: Align(
-                  alignment: .bottomCenter,
-                  heightFactor: reveal,
-                  child: Opacity(opacity: tvOverflowOpacity(value), child: child),
-                ),
-              );
-            },
-            child: Column(mainAxisSize: .min, crossAxisAlignment: .stretch, children: overflow.map(buildItem).toList()),
-          ),
+        for (final row in rows)
+          if (row is _LibraryItemRow)
+            Padding(
+              padding: const EdgeInsets.only(bottom: _itemGap),
+              child: _buildTvLibraryItem(row, isCollapsed: isCollapsed),
+            ),
       ],
     );
   }
